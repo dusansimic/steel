@@ -1,0 +1,4 @@
+rules:
+  # actionlint cannot read the "$/" syntax yet (rhysd/actionlint#711).
+  self-repository:
+    disable: true

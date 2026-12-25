@@ -1,0 +1,4 @@
+# Only these files go into the image.
+*
+!mise.toml
+!mise.lock

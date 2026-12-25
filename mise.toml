@@ -1,0 +1,22 @@
+# Tools of the project. See docs/development.md.
+# The development container holds the system libraries and installs these tools.
+
+[settings]
+lockfile = true
+# The tasks run in the container. The host needs only mise and podman or docker.
+task.run_auto_install = false
+
+# In a separate file, so that a new task does not change the image.
+[task_config]
+includes = ["build-aux/tasks.toml"]
+
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = "rustfmt,clippy,llvm-tools-preview,rust-analyzer" }
+# The version that srb-id-pkcs11 needs (see its build.zig.zon).
+zig = "0.17.1"
+cargo-nextest = "0.9.154"
+cargo-deny = "0.22.3"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+actionlint = "1.7.12"
+shellcheck = "0.12.0"
+zizmor = "1.33.1"

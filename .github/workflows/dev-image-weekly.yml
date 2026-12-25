@@ -1,0 +1,24 @@
+# Builds the development image again, to get new system packages.
+name: Development image, weekly
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-image-weekly
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Development image
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/dev-image.yml
+    with:
+      force: true
