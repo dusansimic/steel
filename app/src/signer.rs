@@ -322,7 +322,12 @@ impl Signer {
             .ok_or(Error::CardRemoved)
             .and_then(|insertion| self.attempts(insertion, connect));
         let insertion = insertion.unwrap_or_default();
-        self.show_attempts(insertion, &attempts, screen);
+        match &attempts {
+            Ok(attempts) => self.show_attempts(insertion, Some(*attempts), screen),
+            // A login of another program hides the number.
+            Err(Error::AlreadyVerified) => self.show_attempts(insertion, None, screen),
+            Err(_) => {}
+        }
         let _ = events.try_send(CardEvent::Attempts(insertion, attempts));
         screen.watch(insertion, events);
     }
@@ -336,19 +341,9 @@ impl Signer {
         Card::new(connect(&card.reader)?).attempts_left()
     }
 
-    /// Shows the number on the screen when it is not the same as before. A
-    /// login of another program hides it.
-    fn show_attempts(
-        &mut self,
-        insertion: Insertion,
-        attempts: &Result<u8, Error>,
-        screen: &impl Screen,
-    ) {
-        let attempts = match attempts {
-            Ok(attempts) => Some(*attempts),
-            Err(Error::AlreadyVerified) => None,
-            Err(_) => return,
-        };
+    /// Shows the number on the screen when it is not the same as before. `None`
+    /// means that nobody knows it.
+    fn show_attempts(&mut self, insertion: Insertion, attempts: Option<u8>, screen: &impl Screen) {
         if let Some(card) = &mut self.read
             && card.insertion == insertion
             && card.data.attempts != attempts
@@ -358,16 +353,23 @@ impl Signer {
         }
     }
 
-    /// After a PIN action, while the card is still on the screen.
+    /// After a PIN action, while the card is still on the screen. The old number
+    /// can be too high now. So when this fails, for example because another
+    /// program has the card, only the number in the answer of the card stays.
     fn read_attempts_again<T: Transport>(
         &mut self,
         insertion: Insertion,
+        answered: Option<u8>,
         screen: &impl Screen,
         connect: &mut impl FnMut(&str) -> Result<T, Error>,
     ) {
         if screen.current() == insertion {
-            let attempts = self.attempts(insertion, connect);
-            self.show_attempts(insertion, &attempts, screen);
+            let attempts = match self.attempts(insertion, connect) {
+                Ok(attempts) => Some(attempts),
+                Err(Error::AlreadyVerified) => None,
+                Err(_) => answered,
+            };
+            self.show_attempts(insertion, attempts, screen);
         }
     }
 
@@ -407,24 +409,30 @@ impl Signer {
             Card::new(guarded).sign_sha256(&job.certificate, key, &job.digest, &job.pin, job.last)
         });
         // Before the job ends: the end drops the sender of the warning.
-        let count = self.settle(&signature, job.insertion, &job.unreset, screen);
+        let count = self.settle(&signature, job.insertion, &job.unreset, &job.gate, screen);
         let insertion = job.insertion;
+        let answered = answered_attempts(&signature);
         job.finish(signature);
         if count {
-            self.read_attempts_again(insertion, screen, connect);
+            self.read_attempts_again(insertion, answered, screen, connect);
         }
     }
 
-    /// What follows each PIN action. A card that did not reset keeps the warning
+    /// What follows each PIN action. The number of attempts in the answer shows
+    /// at once: a new read can wait for another program. A card that did not reset keeps the warning
     /// up while it is in its reader. True when the attempts can be read again:
     /// the PIN can have reached the card, and the card reset.
     fn settle<R>(
-        &self,
+        &mut self,
         result: &Result<R, Error>,
         insertion: Insertion,
         unreset: &async_channel::Sender<()>,
+        gate: &PinGate,
         screen: &impl Screen,
     ) -> bool {
+        if let Some(attempts) = answered_attempts(result) {
+            self.show_attempts(insertion, Some(attempts), screen);
+        }
         match result {
             Err(Error::ResetFailed(_)) => {
                 if let Some(card) = self.card(insertion) {
@@ -435,7 +443,8 @@ impl Signer {
             Err(Error::CardRemoved | Error::AnotherCard | Error::Pcsc(pcsc::Error::Cancelled)) => {
                 false
             }
-            _ => true,
+            // Without a PIN, the number on the screen is still correct.
+            _ => gate.is_sent(),
         }
     }
 
@@ -447,11 +456,12 @@ impl Signer {
     ) {
         let result = self.change_on_card(&job, screen, connect);
         // Before the job ends: the end drops the sender of the warning.
-        let count = self.settle(&result, job.insertion, &job.unreset, screen);
+        let count = self.settle(&result, job.insertion, &job.unreset, &job.gate, screen);
         let insertion = job.insertion;
+        let answered = answered_attempts(&result);
         job.finish(result);
         if count {
-            self.read_attempts_again(insertion, screen, connect);
+            self.read_attempts_again(insertion, answered, screen, connect);
         }
     }
 
@@ -474,6 +484,20 @@ impl Signer {
             allowed: &allowed,
         };
         Card::new(guarded).change_pin(&job.certificate, &job.old, &job.new, job.last)
+    }
+}
+
+/// The attempts that are left, when the answer of the card to a PIN tells them.
+fn answered_attempts<R>(result: &Result<R, Error>) -> Option<u8> {
+    let mut error = result.as_ref().err()?;
+    if let Error::ResetFailed(cause) = error {
+        error = cause.as_deref()?;
+    }
+    match error {
+        Error::WrongPin { attempts_left } => Some(*attempts_left),
+        Error::Locked => Some(0),
+        Error::LastAttempt => Some(1),
+        _ => None,
     }
 }
 
@@ -936,12 +960,50 @@ mod tests {
             }
             assert!(matches!(&screen.held.lock().unwrap()[..], [(reader, _)] if reader == READER));
             assert!(!left.is_closed());
-            assert!(screen.counts.lock().unwrap().is_empty());
+            // The answer to the wrong PIN had the number.
+            let shown: &[_] = if changed { &[] } else { &[Some(2)] };
+            assert_eq!(*screen.counts.lock().unwrap(), shown);
             let card = card.lock().unwrap();
             let commands = card.received();
             let last_pin = commands.iter().rposition(Received::carries_pin).unwrap();
             assert!(commands[last_pin + 1..].iter().all(|c| c.0[1] != 0x20));
         }
+    }
+
+    /// Another program takes the card directly after the PIN.
+    #[test]
+    fn the_old_number_of_attempts_does_not_stay_after_a_pin() {
+        for (old, shown) in [("0000", Some(2)), (PIN, None)] {
+            let (card, mut signer, _) = read(Scenario::Normal);
+            let (job, result) = change_job(seen(&signer), old, LastAttempt::Refuse);
+            let screen = Shown::default();
+            let mut connections = 0;
+            signer.handle(Request::Change(Box::new(job)), &screen, &mut |_| {
+                connections += 1;
+                if connections == 1 {
+                    Ok(Shared(&card))
+                } else {
+                    Err(Error::Pcsc(pcsc::Error::SharingViolation))
+                }
+            });
+            assert_eq!(result.try_recv().unwrap().is_ok(), shown.is_none());
+            assert_eq!(connections, 2);
+            assert_eq!(*screen.counts.lock().unwrap(), [shown]);
+        }
+    }
+
+    /// Another program has the card before the PIN. The warning must stay.
+    #[test]
+    fn the_number_of_attempts_stays_without_a_pin() {
+        let (card, mut signer, _) = read(Scenario::OneAttemptLeft);
+        let (job, result) = change_job(seen(&signer), PIN, LastAttempt::Confirmed);
+        let screen = Shown::default();
+        signer.handle(Request::Change(Box::new(job)), &screen, &mut |_| {
+            Err::<Shared<'_>, _>(Error::Pcsc(pcsc::Error::SharingViolation))
+        });
+        assert!(result.try_recv().unwrap().is_err());
+        assert!(pin_headers(&card).is_empty());
+        assert!(screen.counts.lock().unwrap().is_empty());
     }
 
     #[test]

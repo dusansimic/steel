@@ -26,6 +26,7 @@ pub const TESTS: &[Test] = &[
     ("pin_change_and_the_page", one_dialog_at_a_time),
     ("pin_change_unclear_end", unclear_end),
     ("pin_change_without_reset", no_reset),
+    ("pin_change_unknown_without_reset", unknown_and_no_reset),
     ("pin_change_after_a_signature_without_reset", shared_warning),
     ("pin_change_warning_after_the_service_stops", service_stops),
     ("pin_change_replaced_card", replaced_card),
@@ -410,6 +411,37 @@ fn no_reset(application: &adw::Application) {
     )));
     assert_eq!(desk.pins(), 2);
     only_the_removal_ends(&desk, &warning);
+}
+
+/// The warning goes away with the card, but not the news that both PINs are
+/// possible.
+fn unknown_and_no_reset(application: &adw::Application) {
+    let desk = desk(application, Scenario::Normal, 480, 720);
+    desk.hooks.no_reset.store(true, Ordering::SeqCst);
+    desk.hooks.lost_change.store(true, Ordering::SeqCst);
+    let window = &desk.window;
+    submit(window, PIN, NEW_PIN);
+    dialog(window, "Remove the Card Now");
+    desk.worker.send(Message::Reader(ReaderEvent::CardRemoved {
+        reader: READER.to_owned(),
+    }));
+    let message = dialog(window, "PIN Change Not Confirmed");
+    // A page cannot take it away.
+    desk.hooks.no_reset.store(false, Ordering::SeqCst);
+    desk.hooks.lost_change.store(false, Ordering::SeqCst);
+    desk.worker.send(inserted(READER));
+    wait_until("the row", || {
+        row_of_change(window).is_some_and(|row| row.is_sensitive())
+    });
+    assert_eq!(desk.login().try_recv(), Ok(Answer::Failed));
+    pump(Duration::from_millis(300));
+    assert_eq!(window.visible_dialog().as_ref(), Some(message.upcast_ref()));
+    assert!(message.close());
+    closed(window);
+    pump(Duration::from_millis(300));
+    // Then the next login works.
+    let _answers = desk.login();
+    dialog(window, "Sign In to ePorezi?");
 }
 
 /// One warning for both: after a signature, the PIN change waits too.

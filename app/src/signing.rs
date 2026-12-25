@@ -28,6 +28,8 @@ pub(crate) struct Signing {
     /// The warning about a card that did not reset. While it is there, nothing
     /// signs and no PIN changes.
     not_reset: RefCell<Option<adw::AlertDialog>>,
+    /// A message is open that the user must read, so no signature covers it.
+    must_read: Cell<bool>,
     /// The user closed the window while the card worked with the PIN.
     close_after: Cell<bool>,
     unknown: RefCell<Option<adw::Toast>>,
@@ -104,13 +106,19 @@ pub(crate) enum Ending {
     Toast(String),
     Message(String, String),
     /// The card did not reset. The channel closes when the card leaves.
-    NotReset(String, async_channel::Receiver<()>),
+    NotReset {
+        body: String,
+        left: async_channel::Receiver<()>,
+        /// The heading and the body of a message that the user must still read
+        /// when the card is gone, because the warning closes then.
+        after: Option<(String, String)>,
+    },
 }
 
 /// The page asks for a signature. The bridge asks for one at a time.
 pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageReply>) {
     // Only one dialog at a time. The page gets the answer at once.
-    if window.pin_change().is_active() {
+    if window.pin_change().is_active() || window.signing().must_read.get() {
         reply.send(Answer::Failed);
         window.add_toast(plain_toast(&gettext(
             "Steel refused a signature during the PIN change. Start again on the web page.",
@@ -367,7 +375,11 @@ async fn give_to_card(
         Ok(Outcome {
             result: Err(Error::ResetFailed(cause)),
             ..
-        }) => Ending::NotReset(not_reset(cause.as_deref()), left),
+        }) => Ending::NotReset {
+            body: not_reset(cause.as_deref()),
+            left,
+            after: None,
+        },
         Ok(Outcome {
             result: Err(error), ..
         }) => failure(&error),
@@ -502,7 +514,7 @@ pub(crate) fn finish(window: &Window, ending: Ending) {
             window.signing().message.replace(Some(message.clone()));
             message.present(Some(window));
         }
-        Ending::NotReset(body, left) => {
+        Ending::NotReset { body, left, after } => {
             let warning = pin_dialog::warning_until_removed(&gettext("Remove the Card Now"), &body);
             window.signing().not_reset.replace(Some(warning.clone()));
             warning.present(Some(window));
@@ -518,6 +530,12 @@ pub(crate) fn finish(window: &Window, ending: Ending) {
                     }
                     warning.force_close();
                     window.signing().not_reset.take();
+                    if let Some((heading, body)) = after {
+                        let message = pin_dialog::message(&heading, &body);
+                        window.signing().must_read.set(true);
+                        Flow::default().ask(&message, &window).await;
+                        window.signing().must_read.set(false);
+                    }
                 }
             ));
         }

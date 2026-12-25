@@ -195,7 +195,11 @@ async fn give_to_card(
         Ok(Ok(())) => Ending::Toast(gettext("PIN changed")),
         // The window closed before the PIN left.
         Ok(Err(Error::Pcsc(pcsc::Error::Cancelled))) => Ending::Silent,
-        Ok(Err(Error::ResetFailed(cause))) => Ending::NotReset(not_reset(cause.as_deref()), left),
+        Ok(Err(Error::ResetFailed(cause))) => Ending::NotReset {
+            body: not_reset(cause.as_deref()),
+            left,
+            after: matches!(cause.as_deref(), Some(Error::ChangeUnknown(_))).then(not_confirmed),
+        },
         Ok(Err(error)) => failure(&error),
         // The worker ended without an answer, so nothing is known.
         Err(_) => Ending::Message(gettext("Remove the Card"), unknown()),
@@ -365,6 +369,10 @@ fn unknown() -> String {
     )
 }
 
+fn not_confirmed() -> (String, String) {
+    (gettext("PIN Change Not Confirmed"), unknown())
+}
+
 /// The message for an error of the card.
 fn failure(error: &Error) -> Ending {
     let (heading, body) = match error {
@@ -388,7 +396,7 @@ fn failure(error: &Error) -> Ending {
             gettext("The Card Is in Use"),
             gettext("The PIN did not change. Close the other program and try again."),
         ),
-        Error::ChangeUnknown(_) => (gettext("PIN Change Not Confirmed"), unknown()),
+        Error::ChangeUnknown(_) => not_confirmed(),
         _ => (
             gettext("Could Not Change the PIN"),
             gettext("The PIN did not change. Remove the card, insert it again and try again."),
