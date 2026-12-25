@@ -14,7 +14,7 @@ use base64::engine::general_purpose::{
 };
 use libxml::parser::{Parser, ParserOptions};
 use libxml::tree::c14n::{CanonicalizationMode, CanonicalizationOptions};
-use libxml::tree::{Document, Namespace, Node, SaveOptions};
+use libxml::tree::{Document, Namespace, Node, NodeType, SaveOptions};
 use sha2::{Digest, Sha256};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
@@ -24,6 +24,10 @@ use crate::{Failed, Purpose, name};
 const MAX_XML_BYTES: usize = 10 * 1024 * 1024;
 
 const MAX_FORM_NAME_CHARS: usize = 100;
+const MAX_TIMESTAMP_CHARS: usize = 40;
+/// The namespace of the Tax Administration. The root of a login or of a tax
+/// form has this one or none.
+const PORTAL_NAMESPACE: &str = "http://pid.purs.gov.rs";
 
 const NAMESPACE: &str = "http://www.w3.org/2000/09/xmldsig#";
 const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
@@ -81,29 +85,11 @@ impl Xml {
         Ok(Self(document))
     }
 
-    /// Fails for a document that can be read in two ways.
+    /// A login or a tax form only for the exact structure. Each other
+    /// document is unknown, and the user sees its XML.
     pub(crate) fn purpose(&self) -> Result<Purpose, Failed> {
         let root = self.0.get_root_element().ok_or(Failed)?;
-        if root.get_name() != "envelopaEPrijave" {
-            return self.unknown();
-        }
-        let headers = children(&root, "deklaracijaZaglavlje");
-        let paths: Vec<Node> = headers
-            .iter()
-            .flat_map(|header| children(header, "xmlPath"))
-            .collect();
-        match paths.as_slice() {
-            [path] => match form_name(&path.get_content()) {
-                name if name.is_empty() => self.unknown(),
-                name => Ok(Purpose::TaxForm { name }),
-            },
-            // A document with a form header is never called a login.
-            [] if headers.is_empty() && children(&root, "timestamp").len() == 1 => {
-                Ok(Purpose::Login)
-            }
-            [] => self.unknown(),
-            _ => Err(Failed),
-        }
+        recognize(&root).map_or_else(|| self.unknown(), Ok)
     }
 
     fn unknown(&self) -> Result<Purpose, Failed> {
@@ -203,11 +189,90 @@ fn c14n() -> CanonicalizationOptions {
     }
 }
 
-/// The child elements with this local name, in any namespace.
-fn children(node: &Node, name: &str) -> Vec<Node> {
-    let mut children = node.get_child_elements();
-    children.retain(|child| child.get_name() == name);
-    children
+/// The structure of a login and of a tax form. No public document gives it in
+/// full. The names and their places are those that epoxy reads.
+fn recognize(root: &Node) -> Option<Purpose> {
+    let namespace = root.get_namespace().map(|namespace| namespace.get_href());
+    if root.get_name() != "envelopaEPrijave"
+        || namespace.is_some_and(|uri| !uri.is_empty() && uri != PORTAL_NAMESPACE)
+    {
+        return None;
+    }
+    let children = elements(root)?;
+    if let [timestamp] = children.as_slice()
+        && is_plain(timestamp, "timestamp")
+    {
+        // The signature also covers an instruction outside of the root.
+        let login = root.get_attributes().is_empty()
+            && !has_instruction(root.get_prev_sibling(), Node::get_prev_sibling)
+            && !has_instruction(root.get_next_sibling(), Node::get_next_sibling)
+            && is_timestamp(&text_only(timestamp)?);
+        return login.then_some(Purpose::Login);
+    }
+    // The content of a form is free. Its header and its name are not.
+    let header = only(&children, "deklaracijaZaglavlje")?;
+    let path = only(&elements(header)?, "xmlPath").and_then(text_only)?;
+    form_name(&path).map(|name| Purpose::TaxForm { name })
+}
+
+fn has_instruction(first: Option<Node>, next: fn(&Node) -> Option<Node>) -> bool {
+    std::iter::successors(first, next).any(|node| node.get_type() == Some(NodeType::PiNode))
+}
+
+/// The child elements, when there is nothing else that the signature covers,
+/// except white space.
+fn elements(node: &Node) -> Option<Vec<Node>> {
+    let mut elements = Vec::new();
+    for child in node.get_child_nodes() {
+        match child.get_type()? {
+            NodeType::ElementNode => elements.push(child),
+            NodeType::CommentNode => {}
+            NodeType::TextNode | NodeType::CDataSectionNode
+                if child.get_content().chars().all(is_space) => {}
+            _ => return None,
+        }
+    }
+    Some(elements)
+}
+
+/// The text of an element that has no attribute and no markup.
+fn text_only(node: &Node) -> Option<String> {
+    let text = node.get_child_nodes().iter().all(|child| {
+        matches!(
+            child.get_type(),
+            Some(NodeType::TextNode | NodeType::CDataSectionNode | NodeType::CommentNode)
+        )
+    });
+    (text && node.get_attributes().is_empty()).then(|| node.get_content())
+}
+
+/// An element with this name and without a namespace.
+fn is_plain(node: &Node, name: &str) -> bool {
+    node.get_name() == name
+        && node
+            .get_namespace()
+            .is_none_or(|namespace| namespace.get_href().is_empty())
+}
+
+/// The one element with this local name. A second one in any namespace makes
+/// the document ambiguous.
+fn only<'a>(elements: &'a [Node], name: &str) -> Option<&'a Node> {
+    let mut named = elements.iter().filter(|element| element.get_name() == name);
+    let first = named.next()?;
+    (named.next().is_none() && is_plain(first, name)).then_some(first)
+}
+
+fn is_space(character: char) -> bool {
+    matches!(character, ' ' | '\t' | '\r' | '\n')
+}
+
+/// A number or a date with a time, and no words.
+fn is_timestamp(text: &str) -> bool {
+    let text = text.trim_matches(is_space);
+    text.len() <= MAX_TIMESTAMP_CHARS
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || " -:.+TZ".contains(c))
 }
 
 fn child(parent: &mut Node, name: &str) -> Result<Node, Failed> {
@@ -243,19 +308,13 @@ fn is_deceptive(character: char) -> bool {
         )
 }
 
-/// One short line of visible text.
-fn form_name(text: &str) -> String {
-    let words: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .filter(|&character| !is_deceptive(character))
-        .collect();
-    match words.char_indices().nth(MAX_FORM_NAME_CHARS) {
-        Some((end, _)) => format!("{}…", &words[..end]),
-        None => words,
-    }
+/// The name, when the dialog can show it as it is.
+fn form_name(text: &str) -> Option<String> {
+    let name = text.trim_matches(is_space);
+    let shown = !name.is_empty()
+        && name.chars().count() <= MAX_FORM_NAME_CHARS
+        && !name.chars().any(is_deceptive);
+    shown.then(|| name.to_owned())
 }
 
 /// Keeps line breaks and tabs and makes other deceptive characters visible.
@@ -326,56 +385,131 @@ mod tests {
         Purpose::TaxForm { name: name.into() }
     }
 
+    fn is_unknown(xml: &str) -> bool {
+        matches!(purpose(xml), Ok(Purpose::Unknown { .. }))
+    }
+
+    fn envelope(content: &str) -> String {
+        format!("<envelopaEPrijave>{content}</envelopaEPrijave>")
+    }
+
+    fn form(header: &str) -> String {
+        envelope(&format!(
+            "<deklaracijaZaglavlje>{header}</deklaracijaZaglavlje>"
+        ))
+    }
+
     #[test]
-    fn a_login_has_a_timestamp() {
-        let login = "<envelopaEPrijave><timestamp>1</timestamp></envelopaEPrijave>";
-        assert_eq!(purpose(login), Ok(Purpose::Login));
-        let namespaced = r#"<p:envelopaEPrijave xmlns:p="urn:p"><timestamp/></p:envelopaEPrijave>"#;
-        assert_eq!(purpose(namespaced), Ok(Purpose::Login));
+    fn a_login_has_only_a_timestamp() {
+        for xml in [
+            envelope("<timestamp>1798196400</timestamp>"),
+            envelope(" <!-- c -->\r\n\t<timestamp> 2026-12-25T10:00:00.5+01:00 </timestamp>\n"),
+            r#"<?xml version="1.0"?><!-- c --><p:envelopaEPrijave
+               xmlns:p="http://pid.purs.gov.rs"><timestamp>1</timestamp></p:envelopaEPrijave>"#
+                .to_owned(),
+        ] {
+            assert_eq!(purpose(&xml), Ok(Purpose::Login), "{xml}");
+        }
+    }
+
+    #[test]
+    fn a_login_with_anything_more_is_unknown() {
+        let time = "<timestamp>1</timestamp>";
+        for content in [
+            "<timestamp>1</timestamp><transfer/>",
+            "<timestamp>1</timestamp><timestamp>2</timestamp>",
+            "<timestamp>1</timestamp>I give my house away",
+            "<timestamp>1</timestamp><![CDATA[x]]>",
+            "<timestamp>1</timestamp><?do it?>",
+            "<timestamp>I give my house away</timestamp>",
+            "<timestamp><amount>1</amount></timestamp>",
+            "<timestamp note='x'>1</timestamp>",
+            "<timestamp xmlns='urn:a'>1</timestamp>",
+            "<timestamp>11111111111111111111111111111111111111111</timestamp>",
+            "<other>1</other>",
+            "",
+        ] {
+            assert!(is_unknown(&envelope(content)), "{content}");
+        }
+        for xml in [
+            format!("<envelopaEPrijave note='x'>{time}</envelopaEPrijave>"),
+            format!("<envelopaEPrijave xmlns='urn:a'>{time}</envelopaEPrijave>"),
+            format!("<p:envelopaEPrijave xmlns:p='urn:a'>{time}</p:envelopaEPrijave>"),
+            format!("<other>{time}</other>"),
+            format!("<a>{}</a>", envelope(time)),
+            format!("<?before it?>{}", envelope(time)),
+            format!("{}<?after it?>", envelope(time)),
+        ] {
+            assert!(is_unknown(&xml), "{xml}");
+        }
     }
 
     #[test]
     fn a_tax_form_has_its_path_as_the_name() {
-        let form = "<envelopaEPrijave><timestamp/><deklaracijaZaglavlje>\
-                    <xmlPath><![CDATA[PP-OPO]]></xmlPath></deklaracijaZaglavlje></envelopaEPrijave>";
-        assert_eq!(purpose(form), Ok(tax_form("PP-OPO")));
+        for xml in [
+            form("<xmlPath>PP-OPO</xmlPath>"),
+            form("\n <period>1</period>\n <xmlPath>\n  <![CDATA[PP-OPO]]>\n </xmlPath>\n"),
+            r#"<ns1:envelopaEPrijave xmlns:ns1="http://pid.purs.gov.rs" version="1">
+               <timestamp>1</timestamp>
+               <deklaracijaZaglavlje><xmlPath>PP-OPO</xmlPath></deklaracijaZaglavlje>
+               <ns1:body note="x"><xmlPath>not the name</xmlPath>free text</ns1:body>
+               </ns1:envelopaEPrijave>"#
+                .to_owned(),
+        ] {
+            assert_eq!(purpose(&xml), Ok(tax_form("PP-OPO")), "{xml}");
+        }
     }
 
     #[test]
-    fn another_document_is_unknown_and_shows_what_is_signed() {
-        for xml in [
-            "<other><timestamp/></other>",
-            "<envelopaEPrijave/>",
-            "<envelopaEPrijave><timestamp/><timestamp/></envelopaEPrijave>",
-            "<envelopaEPrijave><timestamp/><deklaracijaZaglavlje/></envelopaEPrijave>",
-            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath> </xmlPath></deklaracijaZaglavlje></envelopaEPrijave>",
-            "<a><envelopaEPrijave><timestamp/></envelopaEPrijave></a>",
+    fn an_ambiguous_tax_form_is_unknown() {
+        let header = "<deklaracijaZaglavlje><xmlPath>A</xmlPath></deklaracijaZaglavlje>";
+        for header in [
+            "",
+            "<xmlPath> </xmlPath>",
+            "<xmlPath>A</xmlPath><xmlPath>B</xmlPath>",
+            "<xmlPath>A</xmlPath><p:xmlPath xmlns:p='urn:a'>B</p:xmlPath>",
+            "<xmlPath>A<hidden>B</hidden></xmlPath>",
+            "<xmlPath>A<?b c?></xmlPath>",
+            "<xmlPath nil='true'>A</xmlPath>",
+            "<xmlPath xmlns='urn:a'>A</xmlPath>",
+            "<xmlPath>A</xmlPath>text",
+            "<inner><xmlPath>A</xmlPath></inner>",
         ] {
-            assert!(matches!(purpose(xml), Ok(Purpose::Unknown { .. })), "{xml}");
+            assert!(is_unknown(&form(header)), "{header}");
         }
+        for content in [
+            format!("{header}{header}"),
+            format!("{header}<deklaracijaZaglavlje xmlns='urn:a'/>"),
+            format!("{header}text"),
+            "<deklaracijaZaglavlje xmlns='urn:a'><xmlPath>A</xmlPath></deklaracijaZaglavlje>"
+                .to_owned(),
+            format!("<body>{header}</body>"),
+        ] {
+            assert!(is_unknown(&envelope(&content)), "{content}");
+        }
+        assert!(is_unknown(&format!("<other>{header}</other>")));
+    }
+
+    /// A name that the dialog would have to change is not a name.
+    #[test]
+    fn a_form_name_cannot_deceive() {
+        for name in ["PP\u{202E}OPO", "PP\u{200B}OPO", "PP\nOPO", "PP&#13;OPO"] {
+            assert!(
+                is_unknown(&form(&format!("<xmlPath>{name}</xmlPath>"))),
+                "{name:?}"
+            );
+        }
+        let longest = "Ж".repeat(MAX_FORM_NAME_CHARS);
+        let xml = form(&format!("<xmlPath>{longest}</xmlPath>"));
+        assert_eq!(purpose(&xml), Ok(tax_form(&longest)));
+        assert!(is_unknown(&form(&format!("<xmlPath>{longest}Ж</xmlPath>"))));
+    }
+
+    #[test]
+    fn an_unknown_document_shows_what_is_signed() {
         let shown = purpose("<a b='2' a='1'><!-- hidden -->x&#x202E;y\n\t&#13;</a>");
         let xml = "<a a=\"1\" b=\"2\">x&#x202E;y\n\t&#xD;</a>".to_owned();
         assert_eq!(shown, Ok(Purpose::Unknown { xml }));
-    }
-
-    #[test]
-    fn two_form_names_are_ambiguous() {
-        for xml in [
-            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath>A</xmlPath><xmlPath>B</xmlPath>\
-             </deklaracijaZaglavlje></envelopaEPrijave>",
-            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath>A</xmlPath></deklaracijaZaglavlje>\
-             <deklaracijaZaglavlje><xmlPath>B</xmlPath></deklaracijaZaglavlje></envelopaEPrijave>",
-        ] {
-            assert_eq!(purpose(xml), Err(Failed), "{xml}");
-        }
-    }
-
-    #[test]
-    fn a_form_name_cannot_deceive() {
-        let dirty = " PP\u{202E}\u{200B}\u{2066}-OPO\r\n\tnew\u{2028}line\u{7F} ";
-        assert_eq!(form_name(dirty), "PP-OPO new line");
-        let long = "Ж".repeat(500);
-        assert_eq!(form_name(&long), format!("{}…", "Ж".repeat(100)));
     }
 
     #[test]

@@ -25,6 +25,8 @@ const MAX_OPERATION_CHARS: usize = 40;
 /// What all connections share.
 pub(crate) struct Shared {
     pub(crate) backend: Arc<dyn Backend>,
+    /// The server ends.
+    pub(crate) stop: Arc<AtomicBool>,
     /// Only one dialog at a time.
     signing: AtomicBool,
 }
@@ -33,6 +35,7 @@ impl Shared {
     pub(crate) fn new(backend: Arc<dyn Backend>) -> Self {
         Self {
             backend,
+            stop: Arc::default(),
             signing: AtomicBool::new(false),
         }
     }
@@ -346,6 +349,10 @@ impl<'a> Session<'a> {
             return Err(Status::NoSession);
         }
         match operation {
+            // While a dialog is open, this thread must see the end of the page.
+            // Thus it does not wait for a card.
+            Operation::Terminals if self.pending.is_some() => Err(Status::Terminals),
+            Operation::Certificates if self.pending.is_some() => Err(Status::Certificates),
             Operation::Info => self.info(input).map(Some),
             Operation::Providers => Ok(Some(success(
                 operation,
@@ -370,6 +377,8 @@ impl<'a> Session<'a> {
             return Err(Status::MissingField);
         }
         if self.id.as_ref() != Some(&session) {
+            // The dialog and its signature belong to the old session.
+            self.cancel();
             self.id = Some(session);
             self.provider_id = None;
             self.terminals.clear();
@@ -503,9 +512,19 @@ impl<'a> Session<'a> {
             Reply {
                 answer: sender,
                 cancelled,
+                stopped: Arc::clone(&shared.stop),
             },
         );
         Ok(())
+    }
+
+    /// Closes the dialog of a pending signature. A late answer has no effect.
+    fn cancel(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            pending.cancelled.store(true, Ordering::SeqCst);
+            // The turn ends after this call. No new request can come before it.
+            self.shared.backend.sign_cancelled();
+        }
     }
 
     /// The reply to `GET_SIGNED_XML`, when the answer is there.
@@ -535,10 +554,7 @@ impl<'a> Session<'a> {
 /// Nobody waits for the signature of a connection that ends.
 impl Drop for Session<'_> {
     fn drop(&mut self) {
-        if let Some(pending) = self.pending.take() {
-            pending.cancelled.store(true, Ordering::SeqCst);
-            self.shared.backend.sign_cancelled();
-        }
+        self.cancel();
     }
 }
 

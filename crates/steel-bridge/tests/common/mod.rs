@@ -41,6 +41,8 @@ pub struct Cards {
     pub terminals: Mutex<Result<Vec<String>, Failed>>,
     pub certificates: Mutex<Result<Vec<Vec<u8>>, Failed>>,
     events: Mutex<Sender<Event>>,
+    /// A test holds this lock to hold the thread of a connection.
+    pub gate: Mutex<()>,
 }
 
 impl Cards {
@@ -89,6 +91,7 @@ impl Backend for Cards {
 
     fn unknown_operation(&self, operation: &str) {
         self.event(Event::Unknown(operation.to_owned()));
+        drop(self.gate.lock());
     }
 }
 
@@ -125,6 +128,7 @@ pub fn cards() -> (Arc<Cards>, Receiver<Event>) {
         terminals: Mutex::new(Ok(vec![READER.to_owned()])),
         certificates: Mutex::new(Ok(signature)),
         events: Mutex::new(sender),
+        gate: Mutex::new(()),
     });
     (cards, events)
 }

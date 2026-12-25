@@ -177,6 +177,34 @@ fn stop_frees_the_port_and_ends_the_connections() {
     Page::open(port).close();
 }
 
+/// The card must not get the PIN while the server waits for its threads.
+#[test]
+fn a_stop_cancels_before_the_threads_end() {
+    let bridge = Bridge::start();
+    let mut page = bridge.connect();
+    let alias = page.choose_certificate();
+    page.send(&sign_xml(&alias, "", LOGIN).to_string());
+    let (_, reply) = bridge.sign_request();
+
+    // The thread of this connection is busy and cannot cancel.
+    let cards = bridge.cards.clone();
+    let gate = cards.gate.lock().unwrap();
+    page.send(r#"{"operation":"HOLD"}"#);
+    assert!(matches!(bridge.event(), Event::Unknown(_)));
+    assert!(!reply.is_cancelled());
+
+    let Bridge { server, .. } = bridge;
+    let stop = std::thread::spawn(|| server.stop());
+    let started = Instant::now();
+    while !reply.is_cancelled() {
+        assert!(started.elapsed() < PATIENCE);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!stop.is_finished());
+    drop(gate);
+    stop.join().unwrap();
+}
+
 /// Browsers connect in advance and then send nothing.
 #[test]
 fn an_empty_connection_is_not_a_problem() {

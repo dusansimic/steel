@@ -9,6 +9,11 @@ use std::sync::mpsc::Sender;
 ///
 /// [`Server::stop`](crate::Server::stop) waits for a running call. Thus a call
 /// must not wait for the thread that stops the server.
+///
+/// [`Backend::terminals`] and [`Backend::certificates`] can take time. The
+/// bridge does not call them for a page that waits for a signature. The other
+/// methods must return at once, because the bridge watches the page on the same
+/// thread.
 pub trait Backend: Send + Sync {
     /// The names of the readers that hold a supported card.
     fn terminals(&self) -> Result<Vec<String>, Failed>;
@@ -16,15 +21,14 @@ pub trait Backend: Send + Sync {
     /// The signature certificates (DER) of the card in this reader.
     fn certificates(&self, terminal: &str) -> Result<Vec<Vec<u8>>, Failed>;
 
-    /// Starts one signature. Must return at once: the bridge watches the
-    /// connection while the user decides. The answer goes to `reply`.
+    /// Starts one signature. The answer goes to `reply`.
     ///
     /// Each call needs its own PIN. There is never a second call before the
     /// first one has an answer or is cancelled.
     fn sign(&self, request: SignRequest, reply: Reply);
 
-    /// The page disconnected or the server stops. Close the dialog of the last
-    /// [`Backend::sign`] and do not sign.
+    /// The page disconnected or started a new session, or the server stops.
+    /// Close the dialog of the last [`Backend::sign`] and do not sign.
     fn sign_cancelled(&self);
 
     /// The page asked for an operation that Steel does not know. The name has
@@ -41,8 +45,8 @@ pub struct Failed;
 pub enum Purpose {
     /// The login to the portal.
     Login,
-    /// A tax form. `name` is safe to show: short, without control or
-    /// direction characters.
+    /// A tax form. `name` is the exact text of the document and safe to show:
+    /// short, without control or direction characters.
     TaxForm { name: String },
     /// Another document. `xml` is its canonical form, which is what the
     /// signature covers. Control and direction characters show as character
@@ -101,14 +105,20 @@ pub enum Answer {
 pub struct Reply {
     pub(crate) answer: Sender<Answer>,
     pub(crate) cancelled: Arc<AtomicBool>,
+    pub(crate) stopped: Arc<AtomicBool>,
 }
 
 impl Reply {
     /// True when nobody waits for the signature. Check it before the PIN goes
     /// to the card.
+    ///
+    /// It is true as soon as [`Server::stop`](crate::Server::stop) starts, and
+    /// before the bridge answers a new session. A closed connection shows
+    /// normally within 50 ms. A page that keeps the connection and reads no
+    /// replies shows after the write limit of 5 s.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
+        self.cancelled.load(Ordering::SeqCst) || self.stopped.load(Ordering::SeqCst)
     }
 
     /// Sends the answer. An answer after a cancel has no effect.

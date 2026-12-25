@@ -66,10 +66,10 @@ impl Server {
         for listener in &listeners {
             listener.set_nonblocking(true)?;
         }
-        let stop = Arc::new(AtomicBool::new(false));
+        let shared = Shared::new(backend);
+        let stop = Arc::clone(&shared.stop);
         let context = Context {
-            shared: Shared::new(backend),
-            stop: Arc::clone(&stop),
+            shared,
             port,
             test_portal: config.test_portal,
         };
@@ -144,7 +144,6 @@ fn bind_loopback(port: u16) -> io::Result<Vec<TcpListener>> {
 
 struct Context {
     shared: Shared,
-    stop: Arc<AtomicBool>,
     port: u16,
     test_portal: bool,
 }
@@ -198,7 +197,7 @@ impl Drop for Permit<'_> {
 fn accept(listeners: Vec<TcpListener>, context: &Context) {
     let active = AtomicUsize::new(0);
     thread::scope(|scope| {
-        while !context.stop.load(Ordering::SeqCst) {
+        while !context.shared.stop.load(Ordering::SeqCst) {
             let mut idle = true;
             for listener in &listeners {
                 let Ok((stream, _)) = listener.accept() else {
@@ -275,7 +274,7 @@ fn handshake(stream: TcpStream, context: &Context) -> Option<(WebSocket<Wire<'_>
     let wire = Wire {
         stream,
         deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
-        stop: &context.stop,
+        stop: &context.shared.stop,
     };
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
@@ -306,7 +305,7 @@ fn connection(stream: TcpStream, context: &Context) {
     if socket.send(Message::text(protocol::greeting())).is_err() {
         return;
     }
-    while !context.stop.load(Ordering::SeqCst) {
+    while !context.shared.stop.load(Ordering::SeqCst) {
         if let Some(reply) = session.poll()
             && socket.send(Message::text(reply)).is_err()
         {

@@ -132,7 +132,7 @@ const DIFFICULT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\
 <ns1:envelopaEPrijave xmlns:ns1=\"http://pid.purs.gov.rs\" xmlns=\"urn:default\" \
     xmlns:unused=\"urn:unused\" xml:lang=\"sr\" xml:space=\"preserve\" z=\"2\" a=\"1\">\r\n\
   <!-- inside -->\r\n\
-  <deklaracijaZaglavlje><xmlPath>ППДГ-3Р</xmlPath></deklaracijaZaglavlje>\r\n\
+  <deklaracijaZaglavlje xmlns=\"\"><xmlPath>ППДГ-3Р</xmlPath></deklaracijaZaglavlje>\r\n\
   <ns1:ime атрибут=\"Đorđe\t&#10;&#13;&#9;\r\n&quot;'&lt;&gt;&amp;\">Čedomir Šćepanović Жарко</ns1:ime>\r\n\
   <cdata><![CDATA[1 < 2 && 3 > 2 ]]]]><![CDATA[>]]></cdata>\r\n\
   <refs>&#13;&#x10FFFF;&#x202E;&#xA0;</refs>\r\n\

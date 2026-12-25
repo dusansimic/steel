@@ -284,8 +284,10 @@ fn only_one_dialog_at_a_time() {
         );
     }
     bridge.assert_quiet();
-    // Other messages work while the dialog is open.
-    assert!(first.ask(&get_terminals()).contains(r#""status":0"#));
+    // A page without a dialog can use the card.
+    let mut third = bridge.connect();
+    third.ask(&get_info());
+    assert!(third.ask(&get_terminals()).contains(r#""status":0"#));
 
     let signature = bridge.cards.sign_with_card(&request);
     reply.send(Answer::Signed(signature));
@@ -318,6 +320,62 @@ fn a_disconnect_closes_the_dialog() {
     bridge.confirm();
     signed_document(&page.receive());
     bridge.assert_quiet();
+}
+
+/// The thread of the connection must see the end of the page. Thus it does not
+/// wait for a card while the dialog is open.
+#[test]
+fn a_pending_signature_does_not_wait_for_the_card() {
+    let bridge = Bridge::start();
+    let mut page = bridge.connect();
+    let alias = page.choose_certificate();
+    page.send(&sign_xml(&alias, "", LOGIN).to_string());
+    let (_, reply) = bridge.sign_request();
+
+    // Each call to the card would now wait without end.
+    let terminals = bridge.cards.terminals.lock().unwrap();
+    let certificates = bridge.cards.certificates.lock().unwrap();
+    assert_eq!(page.ask(&get_terminals()), error("GET_TERMINALS", 1300));
+    assert_eq!(
+        page.ask(&get_certificates("")),
+        error("GET_CERTIFICATES", 1400)
+    );
+    page.vanish();
+    assert!(matches!(bridge.event(), Event::Cancelled));
+    assert!(reply.is_cancelled());
+    drop((terminals, certificates));
+}
+
+#[test]
+fn a_new_session_closes_the_dialog() {
+    let bridge = Bridge::start();
+    let mut page = bridge.connect();
+    let alias = page.choose_certificate();
+    page.send(&sign_xml(&alias, "", LOGIN).to_string());
+    let (request, reply) = bridge.sign_request();
+    // The same session again changes nothing.
+    page.ask(&get_info());
+    bridge.assert_quiet();
+    assert!(!reply.is_cancelled());
+
+    let mut info = get_info();
+    info["input"]["sbSession"] = "00000000-0000-4000-8000-000000000001".into();
+    assert!(
+        page.ask(&info)
+            .contains(r#""operation":"GET_INFO","status":0"#)
+    );
+    assert!(matches!(bridge.event(), Event::Cancelled));
+    assert!(reply.is_cancelled());
+
+    // The late answer of the old dialog does not reach the new session.
+    reply.send(Answer::Signed(bridge.cards.sign_with_card(&request)));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let providers = page.ask(&json!({"operation": "GET_PROVIDERS"}));
+    assert!(providers.contains("GET_PROVIDERS"), "{providers}");
+
+    page.send(&sign_xml(&alias, "", TAX_FORM).to_string());
+    bridge.confirm();
+    signed_document(&page.receive());
 }
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
