@@ -1,5 +1,5 @@
-//! The Sign In view: the portals, the `ePorezi` connection, the certificates
-//! of the card and the PIN attempts.
+//! The Sign In view: the portals, the browser support, the `ePorezi` connection,
+//! the certificates of the card and the PIN attempts.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -9,7 +9,7 @@ use steel_card::time::Date;
 use steel_card::{Certificate, Role};
 
 use crate::present::{self, Level};
-use crate::{BridgeStatus, Certificates, State, certificate_dialog};
+use crate::{BridgeStatus, BrowserStatus, Certificates, State, certificate_dialog};
 
 mod imp {
     use std::cell::RefCell;
@@ -25,6 +25,14 @@ mod imp {
         pub attempts_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub status_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub browser_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub browser_state: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub browser_menu: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub browser_button: TemplateChild<adw::ButtonRow>,
         #[template_child]
         pub bridge_row: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -108,6 +116,54 @@ impl SignInPage {
         imp.certificates.append(&row);
     }
 
+    /// `can_remove` is true when Steel has files to delete.
+    pub fn show_browser(&self, status: BrowserStatus, can_remove: bool) {
+        let imp = self.imp();
+        let (subtitle, state, level, button) = match status {
+            BrowserStatus::Installed => (
+                gettext(
+                    "The module is installed. See eUprava Help if your browser does not find the card.",
+                ),
+                gettext("Installed"),
+                Level::Good,
+                None,
+            ),
+            BrowserStatus::NotInstalled => (
+                gettext("The browser cannot use your card for eUprava yet"),
+                gettext("Not Installed"),
+                Level::Warning,
+                Some(gettext("_Install")),
+            ),
+            BrowserStatus::UpdateAvailable => (
+                gettext("This version of Steel has a different module"),
+                gettext("Update Available"),
+                Level::Warning,
+                Some(gettext("_Update")),
+            ),
+            BrowserStatus::NeedsAttention => (
+                gettext("The settings file was changed or cannot be read"),
+                gettext("Needs Attention"),
+                Level::Bad,
+                Some(gettext("_Replace…")),
+            ),
+            BrowserStatus::Unavailable => (
+                gettext("This build of Steel has no browser module"),
+                gettext("Not Available"),
+                Level::Bad,
+                None,
+            ),
+        };
+        imp.browser_row.set_subtitle(&subtitle);
+        imp.browser_state.set_label(&state);
+        imp.browser_state
+            .set_css_classes(&["heading", level.css_class()]);
+        imp.browser_menu.set_visible(can_remove);
+        imp.browser_button.set_visible(button.is_some());
+        imp.browser_button.set_title(&button.unwrap_or_default());
+        imp.browser_row.set_visible(true);
+        imp.status_group.set_visible(true);
+    }
+
     pub fn show_bridge(&self, status: BridgeStatus) {
         let imp = self.imp();
         let (subtitle, state, level) = match status {
@@ -134,6 +190,7 @@ impl SignInPage {
         imp.bridge_state
             .set_css_classes(&["heading", level.css_class()]);
         imp.bridge_retry.set_visible(status != BridgeStatus::Ready);
+        imp.bridge_row.set_visible(true);
         imp.status_group.set_visible(true);
     }
 

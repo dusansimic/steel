@@ -19,6 +19,35 @@ template $SteelSignInPage: Adw.Bin {
       title: _("Portals");
 
       Adw.ActionRow {
+        title: "eUprava";
+        subtitle: _("Choose “Qualified certificate” on the page");
+
+        [suffix]
+        Button {
+          icon-name: "help-about-symbolic";
+          tooltip-text: _("eUprava Help");
+          action-name: "win.euprava-help";
+          valign: center;
+
+          styles [
+            "flat",
+          ]
+        }
+
+        [suffix]
+        Button {
+          label: _("Open");
+          action-name: "win.open-portal";
+          action-target: "'euprava'";
+          valign: center;
+
+          styles [
+            "suggested-action",
+          ]
+        }
+      }
+
+      Adw.ActionRow {
         title: "ePorezi";
         subtitle: _("Choose “SmartBox” and leave the PIN empty");
 
@@ -50,11 +79,38 @@ template $SteelSignInPage: Adw.Bin {
 
     Adw.PreferencesGroup status_group {
       title: _("Status");
-      // Until the bridge starts.
+      // Until the window knows one of the states.
       visible: false;
+
+      Adw.ActionRow browser_row {
+        title: _("Browser support");
+        visible: false;
+
+        [suffix]
+        Label browser_state {}
+
+        [suffix]
+        MenuButton browser_menu {
+          icon-name: "view-more-symbolic";
+          tooltip-text: _("Browser Support Menu");
+          menu-model: browser_support_menu;
+          valign: center;
+
+          styles [
+            "flat",
+          ]
+        }
+      }
+
+      Adw.ButtonRow browser_button {
+        use-underline: true;
+        action-name: "win.install-browser-support";
+        visible: false;
+      }
 
       Adw.ActionRow bridge_row {
         title: _("ePorezi connection");
+        visible: false;
 
         [suffix]
         Label bridge_state {}
@@ -80,4 +136,8 @@ template $SteelSignInPage: Adw.Bin {
       }
     }
   }
+}
+
+menu browser_support_menu {
+  item (_("_Remove Browser Support"), "win.remove-browser-support")
 }

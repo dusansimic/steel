@@ -30,9 +30,10 @@ Use a new installation, or a new user with no Steel files.
 
 ## eUprava
 
-- [ ] "Open" asks for permission, then the status shows "Installed".
+- [ ] "Open" asks for permission and names the two files. "Install and Open"
+      opens eUprava, and the status shows "Installed".
 - [ ] After a restart of the browser, the login works in Firefox and in
-      Chromium while Steel is open.
+      Chromium while Steel is open. Both browsers come from the Fedora packages.
 
 ## ePorezi
 
@@ -67,6 +68,7 @@ is only tested with the virtual card: the scenario `test_e6_last_attempt` in the
 - [ ] Remove the card. All data goes away.
 - [ ] Remove the card while the PIN dialog is open. Steel shows a message and
       continues.
-- [ ] "Remove browser support" deletes `~/.local/share/steel/` and
+- [ ] "Remove Browser Support" in the menu of the row "Browser support"
+      deletes `~/.local/share/steel/libsrb-id-pkcs11.so` and
       `~/.config/pkcs11/modules/steel.module`.
 - [ ] `flatpak uninstall me.dusansimic.Steel` removes the app.

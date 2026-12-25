@@ -5,12 +5,16 @@
 //!
 //! The window also serves the `ePorezi` bridge while it is open. The bridge asks
 //! the worker about the cards and the user about each signature.
+//!
+//! For eUprava the browser loads a PKCS#11 module. Steel only installs it.
 
 // The `imp` modules of gtk-rs take the imports of their parent.
 #![allow(clippy::wildcard_imports)]
 
 mod application;
 mod bridge;
+mod browser;
+mod browser_support;
 mod card_page;
 mod card_picture;
 mod certificate_dialog;
@@ -34,6 +38,7 @@ pub mod worker;
 
 pub use application::{APP_ID, application, init, run};
 pub use bridge::{BridgeStatus, PageReply};
+pub use browser_support::{BrowserSupport, Status as BrowserStatus};
 /// For the interface tests, which check that a closed dialog leaves the memory.
 #[doc(hidden)]
 pub use pin_dialog::pin_dialog;

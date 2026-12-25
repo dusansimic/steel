@@ -10,8 +10,8 @@ use gettextrs::gettext;
 use gtk::{gio, glib};
 use steel_bridge::Config;
 
-use crate::Window;
 use crate::worker::{self, Worker};
+use crate::{BrowserSupport, Window};
 
 pub const APP_ID: &str = "me.dusansimic.Steel";
 
@@ -69,6 +69,10 @@ pub fn application(
             return;
         }
         let window = Window::new(application, start());
+        window.set_browser_support(BrowserSupport::of_the_user());
+        if in_flatpak() {
+            window.require_restart_for_service();
+        }
         window.start_bridge(Config {
             test_portal: test_portal.get(),
             ..Config::default()
@@ -76,6 +80,13 @@ pub fn application(
         window.present();
     });
     application
+}
+
+/// The sandbox gets the socket of the card service only at its start. When the
+/// service starts later or again, it has a new socket, and Steel needs a new
+/// sandbox.
+fn in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
 }
 
 fn add_actions(application: &adw::Application) {

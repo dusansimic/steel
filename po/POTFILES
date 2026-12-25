@@ -1,4 +1,5 @@
 app/src/application.rs
+app/src/browser.rs
 app/src/card_page.rs
 app/src/card_picture.rs
 app/src/certificate_dialog.rs

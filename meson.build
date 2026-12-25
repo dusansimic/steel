@@ -14,6 +14,15 @@ dependency('libadwaita-1', version: '>= 1.9')
 dependency('libpcsclite')
 find_program('blueprint-compiler', 'glib-compile-resources', 'msgfmt')
 
+# The PKCS#11 module of the browser support. Steel copies it to the home
+# directory of the user. `mise run module` builds it; the Flatpak builds it in
+# its own step, into the same directory.
+module_dir = get_option('libdir') / 'steel'
+module = meson.project_source_root() / 'target' / 'module' / host_machine.cpu_family() / 'libsrb-id-pkcs11.so'
+if import('fs').is_file(module)
+  install_data(module, install_dir: module_dir, install_mode: 'rwxr-xr-x')
+endif
+
 subdir('app')
 subdir('data')
 subdir('po')

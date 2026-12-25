@@ -15,6 +15,11 @@ glibc=2.28
 arches=("$@")
 ((${#arches[@]})) || arches=(x86_64 aarch64)
 
+# Two tasks can build at the same time, for example test:e2e and test:stack.
+mkdir -p "$out"
+exec 9>"$out/lock"
+flock 9
+
 export ZIG_GLOBAL_CACHE_DIR=$out/cache/global
 # pkg-config gives the paths of this system, which are wrong for another target.
 export PKG_CONFIG=false
@@ -66,6 +71,8 @@ for arch in "${arches[@]}"; do
             --prefix "$work" -Dtarget="$target" -Doptimize=ReleaseSafe)
 
     # The debug data contains the paths of this computer.
-    "$strip" --strip-all -o "$module" "$work/lib/libsrb-id-pkcs11.so"
-    "$root/build-aux/check-module.sh" "$module" "$glibc"
+    "$strip" --strip-all -o "$work/libsrb-id-pkcs11.so" "$work/lib/libsrb-id-pkcs11.so"
+    "$root/build-aux/check-module.sh" "$work/libsrb-id-pkcs11.so" "$glibc"
+    # In one step: a test can have the old file loaded.
+    mv "$work/libsrb-id-pkcs11.so" "$module"
 done

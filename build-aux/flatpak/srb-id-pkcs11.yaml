@@ -1,6 +1,5 @@
 # The PKCS#11 module for the browser, from vendor/. The app copies it out of the
-# sandbox. To build it, add this file to the modules of the manifest:
-#   - flatpak/srb-id-pkcs11.yaml
+# sandbox, to the home directory of the user.
 name: srb-id-pkcs11
 buildsystem: simple
 build-options:
