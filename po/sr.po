@@ -1,0 +1,441 @@
+# Serbian translation of Steel.
+# Copyright (c) 2026, Dušan Simić
+# This file is distributed under the same license as the steel package.
+msgid ""
+msgstr ""
+"Project-Id-Version: steel\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 10:55+0000\n"
+"PO-Revision-Date: 2026-12-25 12:00+0100\n"
+"Last-Translator: Dušan Simić\n"
+"Language-Team: Serbian\n"
+"Language: sr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: app/src/application.rs:89
+msgid "translator-credits"
+msgstr "Душан Симић"
+
+#: app/src/card_page.rs:100
+msgid "Command copied"
+msgstr "Наредба је копирана"
+
+#: app/src/card_page.rs:113 app/ui/card-page.blp:21
+msgid "Smart Card Service Is Not Running"
+msgstr "Сервис за паметне картице не ради"
+
+#: app/src/card_page.rs:118
+msgid "Connect a Card Reader"
+msgstr "Прикључите читач картица"
+
+#: app/src/card_page.rs:119
+msgid "Your card shows as soon as a reader is connected."
+msgstr "Картица ће се приказати чим прикључите читач."
+
+#: app/src/card_page.rs:126
+msgid "Insert Your ID Card"
+msgstr "Убаците личну карту"
+
+#: app/src/card_page.rs:127
+msgid "Put the card in the reader with the chip first."
+msgstr "Убаците картицу у читач тако да чип уђе први."
+
+#: app/src/card_page.rs:131 app/ui/card-page.blp:121
+msgid "Reading Card…"
+msgstr "Читање картице…"
+
+#: app/src/card_page.rs:134
+msgid "Card data is shown"
+msgstr "Подаци са картице су приказани"
+
+#: app/src/card_page.rs:140
+msgid "Card Not Recognised"
+msgstr "Картица није препозната"
+
+#: app/src/card_page.rs:142
+msgid ""
+"Check that this is a Serbian ID card and that the chip goes in first. Then "
+"try again."
+msgstr ""
+"Проверите да ли је ово српска лична карта и да ли чип улази први. Затим "
+"покушајте поново."
+
+#: app/src/card_page.rs:151
+msgid "Card Is in Use"
+msgstr "Картица је заузета"
+
+#: app/src/card_page.rs:152
+msgid "Another program uses the card. Wait until it is done, then try again."
+msgstr ""
+"Други програм користи картицу. Сачекајте да заврши, а затим покушајте поново."
+
+#: app/src/card_page.rs:160
+msgid "Could Not Read the Card"
+msgstr "Картица није прочитана"
+
+#: app/src/card_page.rs:161
+msgid "Remove the card and insert it again, or try again."
+msgstr "Извадите и поново убаците картицу или покушајте поново."
+
+#: app/src/card_picture.rs:82
+msgid "Photo of the card holder"
+msgstr "Фотографија имаоца картице"
+
+#: app/src/card_picture.rs:215
+#, rust-format
+msgid "Card of {name}. Document number {number}. {validity}"
+msgstr "Картица: {name}. Број документа {number}. {validity}"
+
+#: app/src/card_picture.rs:467 app/src/present.rs:220
+msgid "Document number"
+msgstr "Број документа"
+
+#: app/src/present.rs:45
+msgid "Copy Personal Number"
+msgstr "Копирај ЈМБГ"
+
+#: app/src/present.rs:46
+msgid "Copy Document Number"
+msgstr "Копирај број документа"
+
+#: app/src/present.rs:47
+msgid "Copy Address"
+msgstr "Копирај адресу"
+
+#: app/src/present.rs:53
+msgid "Personal number copied"
+msgstr "ЈМБГ је копиран"
+
+#: app/src/present.rs:54
+msgid "Document number copied"
+msgstr "Број документа је копиран"
+
+#: app/src/present.rs:55
+msgid "Address copied"
+msgstr "Адреса је копирана"
+
+#: app/src/present.rs:103
+msgid "Expires today"
+msgstr "Истиче данас"
+
+#: app/src/present.rs:106
+#, rust-format
+msgid "Expires in {days} day"
+msgid_plural "Expires in {days} days"
+msgstr[0] "Истиче за {days} дан"
+msgstr[1] "Истиче за {days} дана"
+msgstr[2] "Истиче за {days} дана"
+
+#: app/src/present.rs:114
+#, rust-format
+msgid "Valid until {date}"
+msgstr "Важи до {date}"
+
+#: app/src/present.rs:117
+#, rust-format
+msgid "Expired on {date}"
+msgstr "Важило до {date}"
+
+#: app/src/present.rs:118 app/src/present.rs:128
+msgid "No expiry date"
+msgstr "Без рока важења"
+
+#: app/src/present.rs:156
+msgid "Valid"
+msgstr "Важи"
+
+#: app/src/present.rs:157
+msgid "Expires soon"
+msgstr "Ускоро истиче"
+
+#: app/src/present.rs:158
+msgid "Expired"
+msgstr "Истекао"
+
+#: app/src/present.rs:162
+msgid "Login"
+msgstr "Пријављивање"
+
+#: app/src/present.rs:163
+msgid "Signature"
+msgstr "Потписивање"
+
+#: app/src/present.rs:191
+msgid "Personal number (JMBG)"
+msgstr "Матични број (ЈМБГ)"
+
+#: app/src/present.rs:195
+msgid "Surname"
+msgstr "Презиме"
+
+#: app/src/present.rs:196
+msgid "Given name"
+msgstr "Име"
+
+#: app/src/present.rs:197
+msgid "Parent’s name"
+msgstr "Име родитеља"
+
+#: app/src/present.rs:198
+msgid "Sex"
+msgstr "Пол"
+
+#: app/src/present.rs:199
+msgid "Date and place of birth"
+msgstr "Датум и место рођења"
+
+#: app/src/present.rs:200
+msgid "Nationality"
+msgstr "Држављанство"
+
+#: app/src/present.rs:202
+msgid "Reason of stay"
+msgstr "Основ боравка"
+
+#: app/src/present.rs:206
+msgid "Note"
+msgstr "Напомена"
+
+#: app/src/present.rs:213
+msgid "Identity card"
+msgstr "Лична карта"
+
+#: app/src/present.rs:214
+msgid "Identity card for foreigners"
+msgstr "Лична карта за странце"
+
+#: app/src/present.rs:215
+msgid "Residence permit"
+msgstr "Дозвола боравка"
+
+#: app/src/present.rs:218
+msgid "Type"
+msgstr "Врста"
+
+#: app/src/present.rs:225
+msgid "Date of issue"
+msgstr "Датум издавања"
+
+#: app/src/present.rs:230
+msgid "Date of expiry"
+msgstr "Рок важења"
+
+#: app/src/present.rs:234
+msgid "Issued by"
+msgstr "Издавалац"
+
+#: app/src/present.rs:236
+msgid "Serial number"
+msgstr "Серијски број"
+
+#: app/src/present.rs:241
+msgid "Chip serial number"
+msgstr "Серијски број чипа"
+
+#: app/src/present.rs:251 app/ui/card-page.blp:304
+msgid "Address"
+msgstr "Адреса"
+
+#: app/src/present.rs:252
+msgid "Entrance"
+msgstr "Улаз"
+
+#: app/src/present.rs:253
+msgid "Country"
+msgstr "Држава"
+
+#: app/src/present.rs:254
+msgid "Kind of address"
+msgstr "Врста адресе"
+
+#: app/src/present.rs:256
+msgid "Date of address change"
+msgstr "Датум промене адресе"
+
+#: app/src/sign_in_page.rs:64
+msgid "A certificate on this card is damaged and does not show."
+msgstr "Један сертификат на картици је оштећен и не приказује се."
+
+#: app/src/sign_in_page.rs:71
+msgid "No Certificates"
+msgstr "Нема сертификата"
+
+#: app/src/sign_in_page.rs:72
+msgid "This card has no certificates."
+msgstr "Ова картица нема сертификате."
+
+#: app/src/sign_in_page.rs:74
+msgid "Reading Certificates…"
+msgstr "Читање сертификата…"
+
+#: app/src/sign_in_page.rs:76
+msgid "Certificates Could Not Be Read"
+msgstr "Сертификати нису прочитани"
+
+#: app/src/sign_in_page.rs:77
+msgid "Remove the card and insert it again."
+msgstr "Извадите картицу и поново је убаците."
+
+#: app/src/sign_in_page.rs:81
+msgid "No Card"
+msgstr "Нема картице"
+
+#: app/src/sign_in_page.rs:82
+msgid "Insert your ID card to see its certificates."
+msgstr "Убаците личну карту да бисте видели њене сертификате."
+
+#: app/ui/card-page.blp:22
+msgid ""
+"Run this command in a terminal. Steel continues as soon as the service runs."
+msgstr "Покрените ову наредбу у терминалу. Steel наставља чим сервис проради."
+
+#: app/ui/card-page.blp:35
+msgid "Command"
+msgstr "Наредба"
+
+#: app/ui/card-page.blp:47
+msgid "Copy Command"
+msgstr "Копирај наредбу"
+
+#: app/ui/card-page.blp:122
+msgid "Do not remove the card."
+msgstr "Не вадите картицу."
+
+#: app/ui/card-page.blp:138
+msgid "_Try Again"
+msgstr "_Покушај поново"
+
+#: app/ui/card-page.blp:157
+msgid "Details"
+msgstr "Детаљи"
+
+#: app/ui/card-page.blp:160
+msgid "Card code (ATR)"
+msgstr "Код картице (ATR)"
+
+#: app/ui/card-page.blp:182
+msgid ""
+"This card has no certificate for login. The police (MUP) adds it free of "
+"charge."
+msgstr "Ова картица нема сертификат за пријављивање. МУП га додаје бесплатно."
+
+#: app/ui/card-page.blp:280
+msgid "Person"
+msgstr "Лични подаци"
+
+#: app/ui/card-page.blp:292
+msgid "Document"
+msgstr "Документ"
+
+#: app/ui/shortcuts-dialog.blp:6
+msgid "Views"
+msgstr "Прикази"
+
+#: app/ui/shortcuts-dialog.blp:9
+msgid "Show the Card View"
+msgstr "Прикажи картицу"
+
+#: app/ui/shortcuts-dialog.blp:14
+msgid "Show the Sign In View"
+msgstr "Прикажи пријаву"
+
+#: app/ui/shortcuts-dialog.blp:20
+msgid "General"
+msgstr "Опште"
+
+#: app/ui/shortcuts-dialog.blp:23
+msgid "Open the Main Menu"
+msgstr "Отвори главни мени"
+
+#: app/ui/shortcuts-dialog.blp:28
+msgid "Keyboard Shortcuts"
+msgstr "Пречице на тастатури"
+
+#: app/ui/shortcuts-dialog.blp:33
+msgid "Close Window"
+msgstr "Затвори прозор"
+
+#: app/ui/shortcuts-dialog.blp:38
+msgid "Quit"
+msgstr "Заврши"
+
+#: app/ui/sign-in-page.blp:23
+msgid "Certificates"
+msgstr "Сертификати"
+
+#: app/ui/window.blp:33
+msgid "Main Menu"
+msgstr "Главни мени"
+
+#: app/ui/window.blp:41
+msgid "Card"
+msgstr "Картица"
+
+#: app/ui/window.blp:49
+msgid "Sign In"
+msgstr "Пријава"
+
+#: app/ui/window.blp:66
+msgid "_Keyboard Shortcuts"
+msgstr "_Пречице на тастатури"
+
+#: app/ui/window.blp:67
+msgid "_About Steel"
+msgstr "_О програму Steel"
+
+#: data/me.dusansimic.Steel.desktop.in:2
+#: data/me.dusansimic.Steel.metainfo.xml.in:7
+msgid "Steel"
+msgstr "Steel"
+
+#: data/me.dusansimic.Steel.desktop.in:3
+#: data/me.dusansimic.Steel.metainfo.xml.in:8
+msgid "Read a Serbian ID card"
+msgstr "Читање српске личне карте"
+
+#. Translators: Words that find the app in a search. Keep the semicolons.
+#: data/me.dusansimic.Steel.desktop.in:10
+msgid "ID card;smart card;identity;certificate;"
+msgstr "лична карта;паметна картица;идентитет;сертификат;"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:10
+msgid ""
+"Steel shows the data of a Serbian identity card, an identity card for "
+"foreigners or a residence permit, with the photo."
+msgstr ""
+"Steel приказује податке са српске личне карте, личне карте за странце или "
+"дозволе боравка, заједно са фотографијом."
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:11
+msgid ""
+"It also shows until when the certificates of the card are valid. Insert the "
+"card into a smart card reader and the data appears. Steel keeps no copy of "
+"the data and makes no connection to the internet."
+msgstr ""
+"Приказује и до када важе сертификати на картици. Убаците картицу у читач "
+"паметних картица и подаци ће се појавити. Steel не чува копију података и не "
+"повезује се на интернет."
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:12
+msgid "Steel is not an official application of the government of Serbia."
+msgstr "Steel није званична апликација Владе Републике Србије."
+
+#: app/src/card_page.rs
+msgid "Card Not Read Yet"
+msgstr "Картица још није прочитана"
+
+#: app/src/card_page.rs
+msgid "Steel reads this card only when you ask."
+msgstr "Steel чита ову картицу само на ваш захтев."
+
+#: app/ui/card-page.blp
+msgid "_Read Card"
+msgstr "_Прочитај картицу"
+
+#: app/src/sign_in_page.rs
+msgid "Read the card to see its certificates."
+msgstr "Прочитајте картицу да бисте видели њене сертификате."

@@ -1,0 +1,11 @@
+app/src/application.rs
+app/src/card_page.rs
+app/src/card_picture.rs
+app/src/present.rs
+app/src/sign_in_page.rs
+app/ui/card-page.blp
+app/ui/shortcuts-dialog.blp
+app/ui/sign-in-page.blp
+app/ui/window.blp
+data/me.dusansimic.Steel.desktop.in
+data/me.dusansimic.Steel.metainfo.xml.in

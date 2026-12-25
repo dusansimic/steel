@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Steel
+Comment=Read a Serbian ID card
+Type=Application
+Exec=steel
+Icon=me.dusansimic.Steel
+Terminal=false
+Categories=GNOME;GTK;Utility;
+# Translators: Words that find the app in a search. Keep the semicolons.
+Keywords=ID card;smart card;identity;certificate;
+StartupNotify=true
+DBusActivatable=false

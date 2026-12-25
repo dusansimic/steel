@@ -17,16 +17,65 @@ mise run setup
 mise run ci
 ```
 
-| Task            | What it does                                                        |
-| --------------- | ------------------------------------------------------------------- |
-| `mise run setup` | Gets the published image, or builds it                             |
-| `mise run lint`  | Format, clippy, cargo-deny, shellcheck, actionlint, zizmor         |
-| `mise run test`  | Unit and integration tests, coverage in `test-output/coverage/`    |
-| `mise run ci`    | `lint` and `test`, the same as GitHub                              |
-| `mise run shell` | A shell in the container                                           |
+| Task                | What it does                                                                |
+| ------------------- | --------------------------------------------------------------------------- |
+| `mise run setup`    | Gets the published image, or builds it                                      |
+| `mise run dev`      | Starts the app with a virtual card on your display                          |
+| `mise run lint`     | Format, clippy, cargo-deny, shellcheck, actionlint, zizmor, ruff, data, po  |
+| `mise run test`     | Unit and integration tests, coverage in `test-output/coverage/`             |
+| `mise run test:gui` | Interface tests in a virtual X server, screenshots in `test-output/screenshots/` |
+| `mise run test:e2e` | The real program with `pcscd` and a virtual card, in `test-output/e2e/`     |
+| `mise run ci`       | `lint` and the three test tasks, the same as GitHub                         |
+| `mise run shell`    | A shell in the container                                                    |
 
 Arguments after the task name go to the command. For example,
 `mise run test -- reset` runs only the tests that have `reset` in the name.
+
+## Demo mode
+
+`mise run dev` builds the app with the feature `demo` and starts it with
+`--demo`. The app shows a fictional person, and no reader is necessary. A second
+word selects a scenario, for example `mise run dev -- no-card`.
+`mise run dev -- help` shows all scenarios. A release build does not have the
+feature or the virtual card.
+
+The container gets your Wayland or X11 display and your session bus. The bus
+gives the light or dark style and the accent colour.
+
+## The app
+
+`app/` has the GTK app. The Blueprint files are in `app/ui/`. The build script
+of the crate compiles them into a resource in the program, so `cargo build` and
+Meson do the same.
+
+One worker thread owns the card (`worker.rs`). It sends one `State` for each
+change, and the window shows only what the last state contains.
+
+The interface tests (`app/tests/gui.rs`) run one time in each language. `mise run
+test:gui -- copy` runs only the tests that have `copy` in the name.
+
+## Translations
+
+The text in the source is English. `po/sr.po` is Serbian Cyrillic and
+`po/sr@latin.po` is Serbian Latin. After you change a text, get the new template
+and merge it:
+
+```sh
+mise run shell
+meson setup _build
+meson compile -C _build steel-pot steel-update-po
+```
+
+Then translate the new texts. `mise run lint` fails when a text has no
+translation, or when a file with text is not in `po/POTFILES`.
+
+## Installation with Meson
+
+```sh
+mise run shell
+meson setup _build --prefix="$PWD/_build/prefix"
+meson install -C _build
+```
 
 ## The test with pcscd
 

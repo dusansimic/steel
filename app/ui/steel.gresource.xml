@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/me/dusansimic/Steel">
+    <file preprocess="xml-stripblanks">window.ui</file>
+    <file preprocess="xml-stripblanks">card-page.ui</file>
+    <file preprocess="xml-stripblanks">sign-in-page.ui</file>
+    <file preprocess="xml-stripblanks">shortcuts-dialog.ui</file>
+    <file>style.css</file>
+    <!-- Also in the binary, so that they show without an installation. -->
+    <file alias="icons/scalable/apps/me.dusansimic.Steel.svg">scalable/apps/me.dusansimic.Steel.svg</file>
+    <file alias="icons/symbolic/apps/me.dusansimic.Steel-symbolic.svg">symbolic/apps/me.dusansimic.Steel-symbolic.svg</file>
+  </gresource>
+</gresources>

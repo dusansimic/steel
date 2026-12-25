@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>me.dusansimic.Steel</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-2-Clause</project_license>
+
+  <name>Steel</name>
+  <summary>Read a Serbian ID card</summary>
+  <description>
+    <p>Steel shows the data of a Serbian identity card, an identity card for foreigners or a residence permit, with the photo.</p>
+    <p>It also shows until when the certificates of the card are valid. Insert the card into a smart card reader and the data appears. Steel keeps no copy of the data and makes no connection to the internet.</p>
+    <p>Steel is not an official application of the government of Serbia.</p>
+  </description>
+
+  <developer id="me.dusansimic">
+    <name translate="no">Dušan Simić</name>
+  </developer>
+
+  <launchable type="desktop-id">me.dusansimic.Steel.desktop</launchable>
+  <url type="homepage">https://github.com/dusansimic/steel</url>
+  <url type="bugtracker">https://github.com/dusansimic/steel/issues</url>
+  <url type="vcs-browser">https://github.com/dusansimic/steel</url>
+
+  <content_rating type="oars-1.1"/>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#99c1f1</color>
+    <color type="primary" scheme_preference="dark">#1a3f73</color>
+  </branding>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </recommends>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-25">
+      <description translate="no">
+        <p>The first version shows the data and the certificates of the card.</p>
+      </description>
+    </release>
+  </releases>
+</component>

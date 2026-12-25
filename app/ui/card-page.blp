@@ -1,0 +1,334 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $SteelCardPage: Adw.Bin {
+  Stack states {
+    transition-type: crossfade;
+    vhomogeneous: false;
+    hhomogeneous: false;
+
+    StackPage {
+      name: "starting";
+
+      child: Adw.Bin {};
+    }
+
+    StackPage {
+      name: "service";
+
+      child: Adw.StatusPage {
+        icon-name: "dialog-warning-symbolic";
+        title: _("Smart Card Service Is Not Running");
+        description: _("Run this command in a terminal. Steel continues as soon as the service runs.");
+
+        child: Adw.Clamp {
+          maximum-size: 460;
+
+          ListBox {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+
+            Adw.ActionRow service_row {
+              title: _("Command");
+              subtitle: "sudo systemctl enable --now pcscd.socket";
+              subtitle-selectable: true;
+
+              styles [
+                "property",
+                "command",
+              ]
+
+              [suffix]
+              Button {
+                icon-name: "edit-copy-symbolic";
+                tooltip-text: _("Copy Command");
+                valign: center;
+                clicked => $copy_command() swapped;
+
+                styles [
+                  "flat",
+                ]
+              }
+            }
+          }
+        };
+      };
+    }
+
+    StackPage {
+      name: "reader";
+
+      child: ScrolledWindow {
+        hscrollbar-policy: never;
+
+        Adw.Clamp {
+          maximum-size: 400;
+          valign: center;
+
+          Box {
+            orientation: vertical;
+            spacing: 12;
+            margin-top: 36;
+            margin-bottom: 36;
+            margin-start: 12;
+            margin-end: 12;
+
+            $SteelReaderArt reader_art {
+              halign: center;
+              margin-bottom: 24;
+            }
+
+            Label reader_title {
+              wrap: true;
+              justify: center;
+
+              styles [
+                "title-1",
+              ]
+            }
+
+            Label reader_description {
+              wrap: true;
+              justify: center;
+            }
+
+            Label reader_name {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+              margin-top: 12;
+
+              styles [
+                "dim-label",
+              ]
+            }
+
+            Button read_button {
+              label: _("_Read Card");
+              use-underline: true;
+              action-name: "win.retry";
+              halign: center;
+              margin-top: 12;
+              visible: false;
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            }
+          }
+        }
+      };
+    }
+
+    StackPage {
+      name: "reading";
+
+      child: Adw.StatusPage reading_page {
+        paintable: Adw.SpinnerPaintable {
+          widget: reading_page;
+        };
+
+        title: _("Reading Card…");
+        description: _("Do not remove the card.");
+      };
+    }
+
+    StackPage {
+      name: "problem";
+
+      child: Adw.StatusPage problem_page {
+        child: Adw.Clamp {
+          maximum-size: 460;
+
+          Box {
+            orientation: vertical;
+            spacing: 24;
+
+            Button retry_button {
+              label: _("_Try Again");
+              use-underline: true;
+              action-name: "win.retry";
+              halign: center;
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            }
+
+            ListBox details {
+              selection-mode: none;
+
+              styles [
+                "boxed-list",
+              ]
+
+              Adw.ExpanderRow {
+                title: _("Details");
+
+                Adw.ActionRow atr_row {
+                  title: _("Card code (ATR)");
+                  subtitle-selectable: true;
+
+                  styles [
+                    "property",
+                    "command",
+                  ]
+                }
+              }
+            }
+          }
+        };
+      };
+    }
+
+    StackPage {
+      name: "card";
+
+      child: Box {
+        orientation: vertical;
+
+        Adw.Banner banner {
+          title: _("This card has no certificate for login. The police (MUP) adds it free of charge.");
+        }
+
+        Adw.BreakpointBin {
+          vexpand: true;
+          width-request: 360;
+          height-request: 150;
+
+          Adw.Breakpoint {
+            condition ("min-width: 900sp")
+
+            setters {
+              layouts.layout-name: "wide";
+            }
+          }
+
+          child: Adw.MultiLayoutView layouts {
+            Adw.Layout {
+              name: "narrow";
+
+              content: ScrolledWindow {
+                hscrollbar-policy: never;
+
+                Box {
+                  orientation: vertical;
+                  spacing: 24;
+                  margin-top: 12;
+                  margin-bottom: 24;
+                  margin-start: 12;
+                  margin-end: 12;
+
+                  Adw.Clamp {
+                    maximum-size: 440;
+
+                    Adw.LayoutSlot {
+                      id: "picture";
+                    }
+                  }
+
+                  Adw.Clamp {
+                    maximum-size: 600;
+                    tightening-threshold: 500;
+
+                    Adw.LayoutSlot {
+                      id: "data";
+                    }
+                  }
+                }
+              };
+            }
+
+            Adw.Layout {
+              name: "wide";
+
+              content: Box {
+                homogeneous: true;
+
+                Box {
+                  halign: center;
+                  valign: start;
+                  margin-top: 24;
+                  margin-bottom: 24;
+                  margin-start: 24;
+                  margin-end: 12;
+
+                  Adw.LayoutSlot {
+                    id: "picture";
+                  }
+                }
+
+                ScrolledWindow {
+                  hscrollbar-policy: never;
+
+                  Adw.Clamp {
+                    maximum-size: 520;
+                    tightening-threshold: 500;
+                    margin-top: 24;
+                    margin-bottom: 24;
+                    margin-start: 12;
+                    margin-end: 24;
+
+                    Adw.LayoutSlot {
+                      id: "data";
+                    }
+                  }
+                }
+              };
+            }
+
+            [picture]
+            $SteelCardPicture picture {}
+
+            [data]
+            Box {
+              orientation: vertical;
+              spacing: 24;
+
+              Adw.PreferencesGroup person_group {
+                title: _("Person");
+
+                ListBox person_list {
+                  selection-mode: none;
+
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
+
+              Adw.PreferencesGroup document_group {
+                title: _("Document");
+
+                ListBox document_list {
+                  selection-mode: none;
+
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
+
+              Adw.PreferencesGroup address_group {
+                title: _("Address");
+
+                ListBox address_list {
+                  selection-mode: none;
+
+                  styles [
+                    "boxed-list",
+                  ]
+                }
+              }
+            }
+          };
+        }
+      };
+    }
+  }
+}

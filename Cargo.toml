@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["app", "crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,9 +9,15 @@ license = "BSD-2-Clause"
 repository = "https://github.com/dusansimic/steel"
 
 [workspace.dependencies]
+adw = { package = "libadwaita", version = "0.9.2", features = ["v1_9"] }
+async-channel = "2.5.0"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 flate2 = "1.1.11"
+# Only to select the API level of GLib.
+glib = { version = "0.22.11", features = ["v2_72"] }
+gettext-rs = { version = "0.9.0", features = ["gettext-system"] }
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
 libxml = "0.3.28"
 # The bridge gets the PIN from the web page. tungstenite writes each message to
 # the trace log, so no build of Steel contains trace logs (docs/safety.md, 4).
@@ -30,6 +36,7 @@ time = "0.3.55"
 tungstenite = "0.30.0"
 x509-parser = "0.18.1"
 zeroize = "1.9.2"
+zune-jpeg = "0.5.19"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

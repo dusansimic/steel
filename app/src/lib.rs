@@ -1,0 +1,34 @@
+//! Steel shows the data of a Serbian ID card.
+//!
+//! One worker thread owns the card. It sends a [`State`] for each change, and
+//! the window is a function of the last state.
+
+// The `imp` modules of gtk-rs take the imports of their parent.
+#![allow(clippy::wildcard_imports)]
+
+mod application;
+mod card_page;
+mod card_picture;
+#[cfg(feature = "demo")]
+pub mod demo;
+pub mod photo;
+mod present;
+mod reader_art;
+mod sign_in_page;
+mod state;
+mod window;
+mod window_state;
+pub mod worker;
+
+pub use application::{APP_ID, application, init, run};
+pub use state::{CardData, Certificates, Failure, Photo, State};
+pub use window::Window;
+
+use gtk::prelude::*;
+
+/// False when the user asks for less motion.
+fn motion_allowed(widget: &impl IsA<gtk::Widget>) -> bool {
+    let settings = widget.settings();
+    settings.is_gtk_enable_animations()
+        && settings.gtk_interface_reduced_motion() != gtk::ReducedMotion::Reduce
+}

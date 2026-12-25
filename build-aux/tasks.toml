@@ -12,9 +12,26 @@ run = "build-aux/in-container.sh build-aux/lint.sh"
 description = "Run the unit and integration tests with coverage"
 run = "build-aux/in-container.sh build-aux/test.sh"
 
+[dev]
+description = "Start the app with a virtual card, on your display"
+run = "build-aux/in-container.sh --display build-aux/dev.sh"
+
+["test:gui"]
+description = "Run the interface tests in a virtual X server, with screenshots"
+run = "build-aux/in-container.sh build-aux/test-gui.sh"
+
+["test:e2e"]
+description = "Run the end to end tests with pcscd and the virtual card"
+run = "build-aux/in-container.sh build-aux/test-e2e.sh"
+
 [ci]
 description = "Run all checks that GitHub runs"
-run = [{ task = "lint" }, { task = "test" }]
+run = [
+    { task = "lint" },
+    { task = "test" },
+    { task = "test:gui" },
+    { task = "test:e2e" },
+]
 
 [shell]
 description = "Open a shell in the development container"

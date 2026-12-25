@@ -1,0 +1,121 @@
+"""The window of a running app, as a screen reader sees it (AT-SPI)."""
+
+import subprocess
+import time
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+
+from gi.repository import Atspi, GLib
+
+TIMEOUT = 30
+
+
+def wait_until(what, condition, timeout=TIMEOUT):
+    """Returns the first true result of `condition`. `what` goes into the error."""
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            result = condition()
+        except GLib.Error:
+            # A widget went away while we looked at it.
+            result = None
+        if result:
+            return result
+        if time.monotonic() > end:
+            raise AssertionError(f"timeout: {what}")
+        time.sleep(0.1)
+
+
+class Window:
+    def __init__(self, pid):
+        self.pid = pid
+
+    def _application(self):
+        desktop = Atspi.get_desktop(0)
+        desktop.clear_cache()
+        for index in range(desktop.get_child_count()):
+            application = desktop.get_child_at_index(index)
+            if application and application.get_process_id() == self.pid:
+                return application
+        return None
+
+    def nodes(self):
+        """All accessible objects of the app, also the hidden ones."""
+        application = self._application()
+        if application is None:
+            return
+        application.clear_cache()
+        pending = [application]
+        while pending:
+            node = pending.pop()
+            yield node
+            for index in range(node.get_child_count()):
+                child = node.get_child_at_index(index)
+                if child:
+                    pending.append(child)
+
+    @staticmethod
+    def texts_of(node):
+        texts = [node.get_name(), node.get_description()]
+        if node.get_text_iface():
+            texts.append(Atspi.Text.get_text(node, 0, -1))
+        return [text for text in texts if text]
+
+    @staticmethod
+    def is_showing(node):
+        return node.get_state_set().contains(Atspi.StateType.SHOWING)
+
+    def shows(self, text):
+        """True when something on the screen has exactly this text."""
+        return any(
+            text in self.texts_of(node) and self.is_showing(node)
+            for node in self.nodes()
+        )
+
+    def holds(self, text):
+        """True when anything, also hidden, contains this text."""
+        return any(
+            text in other for node in self.nodes() for other in self.texts_of(node)
+        )
+
+    def find(self, name, role):
+        """The object on the screen with this name and role, or None."""
+        for node in self.nodes():
+            if (
+                node.get_name() == name
+                and node.get_role() == role
+                and self.is_showing(node)
+            ):
+                return node
+        return None
+
+    def find_frame(self):
+        """The top level window, when it is on the screen."""
+        return self.find("Steel", Atspi.Role.FRAME)
+
+    def wait_for(self, text):
+        wait_until(f"the window shows {text!r}", lambda: self.shows(text))
+
+    def press(self, keys):
+        """Types a key combination into the window, as xdotool writes it."""
+        subprocess.run(
+            [
+                "xdotool",
+                "search",
+                "--sync",
+                "--onlyvisible",
+                "--all",
+                "--pid",
+                str(self.pid),
+                "--name",
+                "Steel",
+                "windowfocus",
+                "--sync",
+                "key",
+                keys,
+            ],
+            check=True,
+            timeout=TIMEOUT,
+        )
