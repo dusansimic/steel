@@ -283,7 +283,41 @@ template $SteelCardPage: Adw.Bin {
             }
 
             [picture]
-            $SteelCardPicture picture {}
+            Box {
+              orientation: vertical;
+              spacing: 18;
+
+              $SteelCardPicture picture {}
+
+              // The buttons go on two lines when the window is narrow.
+              Adw.WrapBox export_buttons {
+                align: 0.5;
+                child-spacing: 12;
+                line-spacing: 12;
+                visible: false;
+
+                Button {
+                  label: _("_Save PDF…");
+                  use-underline: true;
+                  action-name: "win.save-pdf";
+
+                  styles [
+                    "pill",
+                    "suggested-action",
+                  ]
+                }
+
+                Button {
+                  label: _("_Print…");
+                  use-underline: true;
+                  action-name: "win.print";
+
+                  styles [
+                    "pill",
+                  ]
+                }
+              }
+            }
 
             [data]
             Box {

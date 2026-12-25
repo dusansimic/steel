@@ -13,7 +13,7 @@ use steel_card::{Identity, Role};
 use crate::card_picture::CardPicture;
 use crate::present::{self, Field};
 use crate::reader_art::ReaderArt;
-use crate::{CardData, Certificates, Failure, State};
+use crate::{CardData, Certificates, Failure, Photo, State};
 
 mod imp {
     use std::cell::RefCell;
@@ -49,6 +49,8 @@ mod imp {
         pub banner: TemplateChild<adw::Banner>,
         #[template_child]
         pub picture: TemplateChild<CardPicture>,
+        #[template_child]
+        pub export_buttons: TemplateChild<adw::WrapBox>,
         #[template_child]
         pub person_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
@@ -241,6 +243,8 @@ impl CardPage {
             );
         }
         imp.picture.set_photo(&data.photo);
+        imp.export_buttons
+            .set_visible(!matches!(data.photo, Photo::Pending));
         // With a damaged certificate, we do not know what the card has.
         imp.banner.set_revealed(matches!(
             &data.certificates,
@@ -254,6 +258,7 @@ impl CardPage {
         let imp = self.imp();
         imp.shown.replace(None);
         imp.picture.clear();
+        imp.export_buttons.set_visible(false);
         imp.banner.set_revealed(false);
         for list in [&imp.person_list, &imp.document_list, &imp.address_list] {
             list.remove_all();

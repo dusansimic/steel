@@ -5,7 +5,8 @@
 //! GTK works on one thread only, so the tests run one after the other here.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use adw::prelude::*;
 use gettextrs::gettext;
 use gtk::{gdk, gio, glib};
 use steel::worker::{self, Message};
-use steel::{CardData, Certificates, Failure, Photo, State, Window};
+use steel::{CardData, Certificates, Failure, Photo, Sheet, State, Window};
 use steel_card::{DocumentKind, Error, ReaderEvent};
 use steel_virtual_card::{Scenario, VirtualCard};
 
@@ -27,6 +28,24 @@ const TESTS: &[Test] = &[
     ("card_shows_the_data", card_shows_the_data),
     ("certificate_variants", certificate_variants),
     ("copy_buttons", copy_buttons),
+    ("save_and_print_need_a_card", save_and_print_need_a_card),
+    ("pdf_has_each_field", pdf_has_each_field),
+    (
+        "pdf_of_long_values_loses_nothing",
+        pdf_of_long_values_loses_nothing,
+    ),
+    ("save_with_the_file_dialog", save_with_the_file_dialog),
+    (
+        "futures_run_during_the_export",
+        futures_run_during_the_export,
+    ),
+    ("one_export_at_a_time", one_export_at_a_time),
+    (
+        "a_closed_window_does_not_stop_a_save",
+        a_closed_window_does_not_stop_a_save,
+    ),
+    ("save_shows_why_it_failed", save_shows_why_it_failed),
+    ("print_dialog", print_dialog),
     ("removal_clears_the_data", removal_clears_the_data),
     ("try_again_reads_again", try_again_reads_again),
     (
@@ -46,6 +65,9 @@ const TESTS: &[Test] = &[
 ];
 
 fn main() {
+    // `Application::run` sets the name of the program, and the tests do not call
+    // it. Without it, GTK cannot write its list of recent files.
+    glib::set_prgname(Some("steel"));
     steel::init();
     let application = steel::application(gio::ApplicationFlags::NON_UNIQUE, idle_worker);
     application
@@ -499,6 +521,508 @@ fn copy_buttons(application: &adw::Application) {
     );
 }
 
+/// The button with this label, also a hidden one.
+fn button(window: &Window, message: &str) -> gtk::Button {
+    let label = translated(message);
+    all::<gtk::Button>(window)
+        .into_iter()
+        .find(|button| button.label().is_some_and(|l| l == label))
+        .unwrap_or_else(|| panic!("no button {message}"))
+}
+
+fn can_export(window: &Window) -> (bool, bool) {
+    let shown = ["_Save PDF…", "_Print…"].map(|label| button(window, label).is_mapped());
+    let enabled = ["save-pdf", "print"]
+        .map(|name| window.lookup_action(name).expect("the action").is_enabled());
+    assert_eq!(shown, enabled);
+    assert_eq!(shown[0], shown[1]);
+    (shown[0], button(window, "_Save PDF…").is_sensitive())
+}
+
+fn save_and_print_need_a_card(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    for (name, state, _) in states_without_data() {
+        show(&window, &State::Card(normal()));
+        show(&window, &state);
+        assert!(
+            !window
+                .lookup_action("save-pdf")
+                .expect("the action")
+                .is_enabled(),
+            "{name}"
+        );
+        assert!(
+            !window
+                .lookup_action("print")
+                .expect("the action")
+                .is_enabled(),
+            "{name}"
+        );
+        assert!(!button(&window, "_Save PDF…").is_mapped(), "{name}");
+    }
+    let mut data = normal();
+    data.photo = Photo::Pending;
+    show(&window, &State::Card(data.clone()));
+    assert!(!can_export(&window).0, "before the photo");
+    data.photo = Photo::Unreadable;
+    show(&window, &State::Card(data));
+    assert_eq!(can_export(&window), (true, true), "without a photo");
+    show(&window, &State::Card(normal()));
+    assert_eq!(can_export(&window), (true, true));
+}
+
+/// Where the sample files go. They are part of the artifact of the tests.
+fn pdf_directory() -> PathBuf {
+    let directory = PathBuf::from(std::env::var_os("STEEL_PDF").unwrap_or_else(|| "pdf".into()))
+        .join(language());
+    std::fs::create_dir_all(&directory).expect("the directory is writable");
+    directory
+}
+
+fn output(command: &mut Command) -> String {
+    let result = command.output().expect("the program of poppler runs");
+    assert!(result.status.success(), "{command:?}");
+    String::from_utf8(result.stdout).expect("UTF-8")
+}
+
+/// The text in the order in which it is drawn.
+fn pdf_text(file: &Path) -> String {
+    output(Command::new("pdftotext").arg("-raw").arg(file).arg("-"))
+}
+
+/// Without white space, so that a line break does not matter.
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+/// Checks the paper and returns the number of pages.
+fn pages_on_a4(file: &Path) -> usize {
+    let info = output(Command::new("pdfinfo").arg(file));
+    let value = |key: &str| {
+        info.lines()
+            .find_map(|line| line.strip_prefix(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .trim()
+            .to_owned()
+    };
+    assert_eq!(value("Page size:"), "595.276 x 841.89 pts (A4)");
+    value("Pages:").parse().expect("a number")
+}
+
+/// No two words are on the same place, and all are inside the margins.
+fn check_layout(file: &Path) {
+    let boxes = output(Command::new("pdftotext").arg("-bbox").arg(file).arg("-"));
+    for (number, page) in boxes.split("<page ").skip(1).enumerate() {
+        let words: Vec<[f64; 4]> = page
+            .lines()
+            .filter(|line| line.trim_start().starts_with("<word "))
+            .map(|line| {
+                ["xMin=\"", "yMin=\"", "xMax=\"", "yMax=\""].map(|key| {
+                    let value = line.split_once(key).expect("a box").1;
+                    let value = value.split_once('"').expect("a box").0;
+                    value.parse().expect("a number")
+                })
+            })
+            .collect();
+        assert!(!words.is_empty(), "page {number} is empty");
+        for (index, a) in words.iter().enumerate() {
+            assert!(
+                a[0] > 55.0 && a[2] < 540.5 && a[1] > 45.0 && a[3] < 787.0,
+                "a word is in the margin of page {number}: {a:?}"
+            );
+            for b in &words[index + 1..] {
+                let overlap = |low: usize, high: usize| a[high].min(b[high]) - a[low].max(b[low]);
+                assert!(
+                    overlap(0, 2) < 0.5 || overlap(1, 3) < 1.0,
+                    "two words overlap on page {number}: {a:?} {b:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The pages as PNG files, to look at them.
+fn render_pages(file: &Path) {
+    output(
+        Command::new("pdftoppm")
+            .args(["-png", "-r", "110"])
+            .arg(file)
+            .arg(file.with_extension("")),
+    );
+}
+
+/// The label and the value of each row that the window has.
+fn rows(window: &Window) -> Vec<(String, String)> {
+    all::<adw::ActionRow>(window)
+        .iter()
+        .filter(|row| row.has_css_class("property") && !row.has_css_class("command"))
+        .map(|row| {
+            (
+                row.title().to_string(),
+                row.subtitle().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn pdf_has_each_field(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    let directory = pdf_directory();
+    for (kind, name) in
+        DocumentKind::ALL
+            .into_iter()
+            .zip(["identity-card", "foreigner", "residence-permit"])
+    {
+        let data = read(kind, Scenario::Normal);
+        show(&window, &State::Card(data.clone()));
+        let file = directory.join(format!("{name}.pdf"));
+        Sheet::new(&data)
+            .expect("the data is complete")
+            .save(&file)
+            .expect("the file is written");
+
+        assert_eq!(pages_on_a4(&file), 1, "{name}");
+        check_layout(&file);
+        render_pages(&file);
+        let text = squeezed(&pdf_text(&file));
+        let rows = rows(&window);
+        assert!(rows.len() >= 17, "only {} rows", rows.len());
+        for (label, value) in &rows {
+            assert!(text.contains(&squeezed(label)), "{name}: label {label}");
+            assert!(text.contains(&squeezed(value)), "{name}: value of {label}");
+        }
+        // Cyrillic is text, not a picture of it.
+        for value in ["Петровић", "Милица", "Крунска 12а, Врачар, Београд"]
+        {
+            assert!(text.contains(&squeezed(value)), "{name}: Cyrillic");
+        }
+        for message in [
+            "Person",
+            "Document",
+            "Address",
+            "Steel read this data from the card. This is not an official document.",
+        ] {
+            assert!(text.contains(&squeezed(&translated(message))), "{message}");
+        }
+        let created = translated("Created on {date}").replace("{date}", "");
+        assert!(text.contains(&squeezed(&created)), "the date");
+        // The photo.
+        let images = output(Command::new("pdfimages").arg("-list").arg(&file));
+        assert_eq!(
+            images.lines().filter(|line| line.contains("image")).count(),
+            1
+        );
+    }
+
+    let mut data = normal();
+    data.photo = Photo::Unreadable;
+    let file = directory.join("without-photo.pdf");
+    Sheet::new(&data)
+        .expect("the data is complete")
+        .save(&file)
+        .expect("the file is written");
+    assert_eq!(pages_on_a4(&file), 1);
+    check_layout(&file);
+    render_pages(&file);
+    assert!(squeezed(&pdf_text(&file)).contains("Петровић"));
+}
+
+/// Card data with more text than one page takes.
+fn long_values() -> CardData {
+    let mut data = normal();
+    let mut identity = (*data.identity).clone();
+    identity.person.surname = "Константиновић-Стефановић ".repeat(8).trim().to_owned();
+    identity.person.given_name = "Анастасија Теодора ".repeat(6).trim().to_owned();
+    identity.document.authority = "Полицијска управа за град Београд "
+        .repeat(5)
+        .trim()
+        .to_owned();
+    // A word without a place to break.
+    identity.address.street = "Дугачкаулица".repeat(30);
+    // More than one page.
+    let words: Vec<String> = (1..=700).map(|number| format!("реч{number:04}")).collect();
+    identity.person.note = words.join(" ");
+    data.identity = Arc::new(identity);
+    data
+}
+
+fn pdf_of_long_values_loses_nothing(_: &adw::Application) {
+    let data = long_values();
+    let identity = &data.identity;
+    let words: Vec<&str> = identity.person.note.split(' ').collect();
+    let values = [
+        &identity.person.surname,
+        &identity.person.given_name,
+        &identity.document.authority,
+        &identity.address.street,
+    ];
+
+    let file = pdf_directory().join("long-values.pdf");
+    Sheet::new(&data)
+        .expect("the data is complete")
+        .save(&file)
+        .expect("the file is written");
+    assert!(pages_on_a4(&file) >= 2);
+    check_layout(&file);
+    render_pages(&file);
+    let raw = pdf_text(&file);
+    let text = squeezed(&raw);
+    for (number, value) in values.iter().enumerate() {
+        assert!(text.contains(&squeezed(value)), "long value {number}");
+    }
+    let found: std::collections::HashSet<&str> = raw.split_whitespace().collect();
+    for word in &words {
+        assert!(found.contains(word), "{word}");
+    }
+    // The last field of the last group.
+    assert!(text.contains("пребивалиште"));
+}
+
+/// The dialog of GTK, which shows without a portal.
+fn dialog_window(kind: &str) -> Option<gtk::Window> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .find(|window| window.type_().name() == kind && window.is_visible())
+}
+
+/// Opens "Save PDF" and waits for the file dialog.
+#[allow(deprecated)]
+fn file_dialog(window: &Window) -> gtk::FileChooserDialog {
+    button(window, "_Save PDF…").emit_clicked();
+    wait_until("the file dialog", || {
+        dialog_window("GtkFileChooserDialog").is_some()
+    });
+    dialog_window("GtkFileChooserDialog")
+        .and_downcast()
+        .expect("the file dialog")
+}
+
+#[allow(deprecated)]
+fn choose(dialog: &gtk::FileChooserDialog, folder: &Path) {
+    dialog
+        .set_current_folder(Some(&gio::File::for_path(folder)))
+        .expect("the folder exists");
+    pump(Duration::from_millis(300));
+    dialog.response(gtk::ResponseType::Accept);
+}
+
+fn screenshot_of(window: &Window, name: &str) {
+    if let Some(directory) = std::env::var_os("STEEL_SCREENSHOTS") {
+        let directory = PathBuf::from(directory).join(language());
+        std::fs::create_dir_all(&directory).expect("the directory is writable");
+        screenshot(window, &directory.join(format!("{name}.png")));
+    }
+}
+
+fn enabled(window: &Window) -> [bool; 2] {
+    ["save-pdf", "print"].map(|name| window.lookup_action(name).expect("the action").is_enabled())
+}
+
+fn file_dialogs() -> usize {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .filter(|window| window.type_().name() == "GtkFileChooserDialog" && window.is_visible())
+        .count()
+}
+
+/// A local future that is ready while GTK makes the PDF. GLib aborts the
+/// process if the export runs inside a future.
+#[allow(deprecated)]
+fn futures_run_during_the_export(application: &adw::Application) {
+    let folder = TemporaryDirectory::new();
+    let window = open(application, 480, 720);
+    // Several pages, so that the export takes some time.
+    show(&window, &State::Card(long_values()));
+    let dialog = file_dialog(&window);
+    let ticks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&ticks);
+    let ticking = glib::spawn_future_local(async move {
+        loop {
+            glib::timeout_future(Duration::from_millis(1)).await;
+            count.set(count.get() + 1);
+        }
+    });
+    choose(&dialog, &folder.0);
+    let saved = translated("PDF saved");
+    wait_until("the toast", || shows(&window, &saved));
+    ticking.abort();
+    assert!(ticks.get() > 0);
+}
+
+#[allow(deprecated)]
+fn one_export_at_a_time(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    let card = State::Card(normal());
+    let removed = State::NoReader;
+
+    show(&window, &card);
+    let dialog = file_dialog(&window);
+    assert_eq!(enabled(&window), [false, false]);
+    // A second activation does nothing.
+    button(&window, "_Save PDF…").emit_clicked();
+    button(&window, "_Print…").emit_clicked();
+    pump(Duration::from_millis(200));
+    assert_eq!(file_dialogs(), 1);
+    assert!(dialog_window("GtkPrintUnixDialog").is_none());
+    // Another card comes while the dialog is open.
+    show(&window, &removed);
+    show(&window, &card);
+    assert_eq!(enabled(&window), [false, false]);
+    dialog.response(gtk::ResponseType::Cancel);
+    wait_until("the actions", || enabled(&window) == [true, true]);
+
+    // The card goes away, so the end of the export leaves them disabled.
+    let dialog = file_dialog(&window);
+    show(&window, &removed);
+    dialog.response(gtk::ResponseType::Cancel);
+    wait_until("no dialog", || file_dialogs() == 0);
+    pump(Duration::from_millis(200));
+    assert_eq!(enabled(&window), [false, false]);
+    show(&window, &card);
+    assert_eq!(enabled(&window), [true, true]);
+}
+
+/// The test has its own main loop, so this does not prove that the application
+/// stays. It proves that the save needs no open window.
+fn a_closed_window_does_not_stop_a_save(application: &adw::Application) {
+    let folder = TemporaryDirectory::new();
+    let window = open(application, 480, 720);
+    show(&window, &State::Card(normal()));
+    let dialog = file_dialog(&window);
+    choose(&dialog, &folder.0);
+    window.close();
+    assert!(window.application().is_none());
+    wait_until("the PDF", || {
+        std::fs::read_dir(&folder.0)
+            .expect("the folder exists")
+            .any(|entry| entry.is_ok_and(|entry| entry.path().extension() == Some("pdf".as_ref())))
+    });
+    // The end of the save shows nothing, because nobody can see it.
+    pump(Duration::from_millis(200));
+    assert!(dialog_window("GtkFileChooserDialog").is_none());
+}
+
+/// An empty directory that goes away with the test.
+struct TemporaryDirectory(PathBuf);
+
+impl TemporaryDirectory {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("steel-gui-{}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("the directory is writable");
+        Self(path)
+    }
+}
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[allow(deprecated)]
+fn save_with_the_file_dialog(application: &adw::Application) {
+    let folder = TemporaryDirectory::new();
+    let window = open(application, 480, 720);
+    let data = normal();
+    let identity = Arc::clone(&data.identity);
+    show(&window, &State::Card(data.clone()));
+
+    // Cancel writes nothing and shows nothing.
+    file_dialog(&window).response(gtk::ResponseType::Cancel);
+    wait_until("no dialog", || {
+        dialog_window("GtkFileChooserDialog").is_none()
+    });
+    pump(Duration::from_millis(200));
+    assert!(!shows(&window, &gettext("PDF saved")));
+
+    let dialog = file_dialog(&window);
+    let name = dialog.current_name().expect("a proposed name");
+    assert!(name == "Петровић Милица.pdf");
+    // The card goes away while the dialog is open.
+    show(
+        &window,
+        &State::NoCard {
+            reader: READER.to_owned(),
+        },
+    );
+    assert!(
+        !window
+            .lookup_action("save-pdf")
+            .expect("the action")
+            .is_enabled()
+    );
+    choose(&dialog, &folder.0);
+    let saved = translated("PDF saved");
+    wait_until("the toast", || shows(&window, &saved));
+    // The export ended, and there is no card.
+    assert_eq!(enabled(&window), [false, false]);
+    let file = folder.0.join(name.as_str());
+    assert!(squeezed(&pdf_text(&file)).contains("0101990710006"));
+    let names: Vec<_> = std::fs::read_dir(&folder.0)
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert_eq!(names.len(), 1, "a temporary file stays");
+    assert!(button(&window, "Open").is_mapped());
+    screenshot_of(&window, "card-pdf-saved");
+    // Only the test has the data now.
+    drop(data);
+    wait_until("the data is free", || Arc::strong_count(&identity) == 1);
+}
+
+fn save_shows_why_it_failed(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    show(&window, &State::Card(normal()));
+    let dialog = file_dialog(&window);
+    // A file system that nobody can write to, also not root.
+    choose(&dialog, Path::new("/sys"));
+    let title = translated("Could Not Save the PDF");
+    wait_until("the error", || shows(&window, &title));
+    assert!(shows(
+        &window,
+        &translated("You do not have permission to write in this folder.")
+    ));
+    assert_eq!(enabled(&window), [true, true], "after the error");
+    screenshot_of(&window, "card-pdf-failed");
+}
+
+#[allow(deprecated)]
+fn print_dialog(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    let data = normal();
+    let identity = Arc::clone(&data.identity);
+    show(&window, &State::Card(data.clone()));
+    button(&window, "_Print…").emit_clicked();
+    wait_until("the print dialog", || {
+        dialog_window("GtkPrintUnixDialog").is_some()
+    });
+    assert_eq!(enabled(&window), [false, false]);
+    show(&window, &State::NoReader);
+    drop(data);
+    assert!(Arc::strong_count(&identity) > 1, "the print keeps the data");
+    dialog_window("GtkPrintUnixDialog")
+        .and_downcast::<gtk::Dialog>()
+        .expect("the dialog")
+        .response(gtk::ResponseType::DeleteEvent);
+    wait_until("the data is free", || Arc::strong_count(&identity) == 1);
+    assert_eq!(enabled(&window), [false, false]);
+
+    // With a card, the end of a print enables the actions again.
+    show(&window, &State::Card(normal()));
+    button(&window, "_Print…").emit_clicked();
+    wait_until("the print dialog", || {
+        dialog_window("GtkPrintUnixDialog").is_some()
+    });
+    assert_eq!(enabled(&window), [false, false]);
+    dialog_window("GtkPrintUnixDialog")
+        .and_downcast::<gtk::Dialog>()
+        .expect("the dialog")
+        .response(gtk::ResponseType::DeleteEvent);
+    wait_until("the actions", || enabled(&window) == [true, true]);
+}
+
 fn removal_clears_the_data(application: &adw::Application) {
     let window = open(application, 480, 720);
     let data = normal();
@@ -675,6 +1199,8 @@ fn keyboard(application: &adw::Application) {
         ("app.shortcuts", "<Control>question"),
         ("win.show-view::card", "<Alt>1"),
         ("win.show-view::sign-in", "<Alt>2"),
+        ("win.save-pdf", "<Control>s"),
+        ("win.print", "<Control>p"),
     ] {
         assert_eq!(
             application.accels_for_action(action),
@@ -691,10 +1217,19 @@ fn keyboard(application: &adw::Application) {
     let mut reached = Vec::new();
     for _ in 0..80 {
         window.child_focus(gtk::DirectionType::TabForward);
-        if let Some(tooltip) = gtk::prelude::GtkWindowExt::focus(&window)
-            .and_then(|focus| focus.tooltip_text().or(focus.parent()?.tooltip_text()))
-        {
-            reached.push(tooltip.to_string());
+        if let Some(focus) = gtk::prelude::GtkWindowExt::focus(&window) {
+            if let Some(tooltip) = focus
+                .tooltip_text()
+                .or_else(|| focus.parent()?.tooltip_text())
+            {
+                reached.push(tooltip.to_string());
+            }
+            if let Some(label) = focus
+                .downcast_ref::<gtk::Button>()
+                .and_then(ButtonExt::label)
+            {
+                reached.push(label.to_string());
+            }
         }
     }
     for tooltip in [
@@ -702,6 +1237,8 @@ fn keyboard(application: &adw::Application) {
         "Copy Personal Number",
         "Copy Document Number",
         "Copy Address",
+        "_Save PDF…",
+        "_Print…",
     ] {
         assert!(reached.contains(&gettext(tooltip)), "{tooltip}");
     }

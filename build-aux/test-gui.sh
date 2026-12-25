@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Interface tests in a virtual X server, one run for each language. Screenshots
-# go to test-output/screenshots/. Runs in the development container. An argument
+# go to test-output/screenshots/, sample PDF files to test-output/pdf/. Runs in the development container. An argument
 # selects the tests with this text in their name.
 set -euo pipefail
 
 export STEEL_SCREENSHOTS=$PWD/test-output/screenshots
-rm -rf "$STEEL_SCREENSHOTS"
+export STEEL_PDF=$PWD/test-output/pdf
+rm -rf "$STEEL_SCREENSHOTS" "$STEEL_PDF"
 
 cargo test --locked -p steel --features demo --test gui --no-run
 

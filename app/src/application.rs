@@ -73,6 +73,8 @@ fn add_actions(application: &adw::Application) {
         ("window.close", "<Control>w"),
         ("win.show-view::card", "<Alt>1"),
         ("win.show-view::sign-in", "<Alt>2"),
+        ("win.save-pdf", "<Control>s"),
+        ("win.print", "<Control>p"),
     ] {
         application.set_accels_for_action(action, &[accelerator]);
     }
