@@ -67,7 +67,8 @@ struct Board {
     /// The PIN dialog that waits, and the card that it is about.
     watch: Option<(Insertion, async_channel::Sender<CardEvent>)>,
     /// The readers with a card that did not reset. The sender is dropped when
-    /// the card leaves, and that ends the warning.
+    /// the card leaves, and that ends the warning. A message tells that the
+    /// service stopped, so nobody sees the card leave now.
     unreset: Vec<(String, async_channel::Sender<()>)>,
 }
 
@@ -136,7 +137,10 @@ impl Board {
     fn apply(&mut self, message: Message) -> Option<Job> {
         let job = match message {
             Message::Reader(ReaderEvent::ServiceUnavailable) => {
-                self.left(None);
+                // The card can still be in its reader, with its login.
+                for (_, unreset) in &self.unreset {
+                    let _ = unreset.try_send(());
+                }
                 self.cards.clear();
                 self.show(State::ServiceUnavailable);
                 None
@@ -154,8 +158,9 @@ impl Board {
                 self.remove(reader);
                 None
             }
+            // After a stop of the service, this can be the card from before. A
+            // new card comes after `CardRemoved`.
             Message::Reader(ReaderEvent::CardInserted { reader }) => {
-                self.left(Some(&reader));
                 self.cards.retain(|(name, _)| *name != reader);
                 self.insertions += 1;
                 self.cards.push((reader, Insertion(self.insertions)));
@@ -787,6 +792,11 @@ mod tests {
         let left = held(A);
         worker.send(inserted(B));
         worker.send(removed(B));
+        assert!(!left.is_closed());
+        // The service stops and starts again, with the same card in the reader.
+        worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
+        assert_eq!(left.try_recv(), Ok(()));
+        worker.send(inserted(A));
         assert!(!left.is_closed());
         worker.send(removed(A));
         assert!(left.is_closed());

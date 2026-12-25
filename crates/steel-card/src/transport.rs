@@ -4,7 +4,9 @@ use crate::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Leave,
-    /// Reset the card, so that the next program must ask for the PIN again.
+    /// Reset the card, so that the next program must ask for the PIN again. A
+    /// card that got no command and no reset in the transaction stays as it is:
+    /// the login in it is of another program.
     Reset,
 }
 

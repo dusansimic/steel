@@ -890,6 +890,20 @@ fn card_that_did_not_reset(application: &adw::Application) {
     assert_eq!(desk.card.lock().unwrap().received().len(), commands);
     assert_eq!(desk.pins(), 1);
 
+    // The service stops, so nobody sees the card leave. The user can close the
+    // warning, but it comes back with the next request.
+    desk.worker
+        .send(Message::Reader(ReaderEvent::ServiceUnavailable));
+    wait_until("the warning can close", || warning.can_close());
+    warning.close();
+    closed(window);
+    desk.worker.send(inserted(READER));
+    wait_until("the card", || holds(window, &translated("Person")));
+    let answers = desk.login();
+    assert_eq!(answers.try_recv(), Ok(Answer::Failed));
+    dialog(window, "Remove the Card Now");
+    assert_eq!(desk.pins(), 1);
+
     // The card leaves, and the next card can sign.
     desk.worker.send(Message::Reader(ReaderEvent::CardRemoved {
         reader: READER.to_owned(),

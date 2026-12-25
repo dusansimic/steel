@@ -68,6 +68,10 @@ impl PinGate {
         self.change(SENT) == SENT
     }
 
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == STOPPED
+    }
+
     /// True when the PIN is on its way, so the card work must end with a reset.
     pub fn is_sent(&self) -> bool {
         self.0.load(Ordering::SeqCst) == SENT
@@ -233,13 +237,21 @@ impl Signer {
             if job.reply.is_cancelled() {
                 job.gate.stop();
             }
-            Ok(())
+            if job.gate.is_stopped() {
+                Err(Error::Pcsc(pcsc::Error::Cancelled))
+            } else {
+                Ok(())
+            }
         };
-        // Directly before the PIN. The gate comes last: it tells a window that
-        // closes that the PIN is gone.
-        let allowed = || {
+        let allowed = |has_pin: bool| {
+            // The card has the PIN, so the work must come to its end.
+            if job.gate.is_sent() {
+                return Ok(());
+            }
             check()?;
-            if job.gate.send() {
+            // The gate comes last: it tells a window that closes that the PIN is
+            // gone.
+            if !has_pin || job.gate.send() {
                 Ok(())
             } else {
                 Err(Error::Pcsc(pcsc::Error::Cancelled))
@@ -274,13 +286,17 @@ impl ReadCard {
     }
 }
 
-/// A transport that stops the PIN when the card left or the page does not wait
-/// any more. It looks directly before the PIN goes to the card, also when
-/// another program made the transaction wait.
+/// A transport that stops the card work when the card left or the page does not
+/// wait any more. It looks before each command up to the PIN. So the PIN does not
+/// go to the card, and when another program made the transaction wait, the login
+/// of that program stays.
 struct Guard<'a, T> {
     transport: T,
-    allowed: &'a dyn Fn() -> Result<(), Error>,
+    allowed: &'a Allowed<'a>,
 }
+
+/// Says if a command can go to the card. The argument is true for the PIN.
+type Allowed<'a> = dyn Fn(bool) -> Result<(), Error> + 'a;
 
 impl<T: Transport> Transport for Guard<'_, T> {
     fn atr(&mut self) -> Result<Vec<u8>, Error> {
@@ -301,20 +317,19 @@ impl<T: Transport> Transport for Guard<'_, T> {
 
 struct GuardedChannel<'a> {
     channel: &'a mut dyn Channel,
-    allowed: &'a dyn Fn() -> Result<(), Error>,
+    allowed: &'a Allowed<'a>,
 }
 
 impl Channel for GuardedChannel<'_> {
     fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error> {
         // `VERIFY` with data is the command with the PIN.
         let has_pin = command.get(1) == Some(&0x20) && command.len() > 5;
-        if has_pin {
-            (self.allowed)()?;
-        }
+        (self.allowed)(has_pin)?;
         self.channel.transmit(command)
     }
 
     fn reset(&mut self) -> Result<(), Error> {
+        (self.allowed)(false)?;
         self.channel.reset()
     }
 }
@@ -516,7 +531,7 @@ mod tests {
     /// The last check is directly before the PIN goes to the card.
     #[test]
     fn a_cancel_before_the_pin_command_keeps_the_pin() {
-        for cancelled_from in [1, 2] {
+        for cancelled_from in 1.. {
             let (card, mut signer, certificate) = read(Scenario::Normal);
             let screen = Shown::default();
             let (outcome, _) = sign(
@@ -525,21 +540,55 @@ mod tests {
                 job(certificate, PIN, cancelled_from),
                 &screen,
             );
-            assert!(outcome.result.is_err() && !outcome.delivered);
+            if outcome.result.is_ok() {
+                // The PIN was on the card before the cancel.
+                assert_eq!(pins(&card), 1);
+                assert!(cancelled_from > 5, "not a check for each command");
+                break;
+            }
+            assert!(!outcome.delivered);
             assert_eq!(pins(&card), 0, "cancelled from call {cancelled_from}");
+        }
+    }
+
+    /// The user left the page of ePorezi and logs in with the browser.
+    #[test]
+    fn a_cancelled_job_keeps_the_login_of_another_program() {
+        // Before the connection, and when the transaction starts.
+        for cancelled_from in [1, 2] {
+            let (card, mut signer, certificate) = read(Scenario::Normal);
+            let login = b"\x00\x20\x00\x80\x08".iter().chain(PIN.as_bytes());
+            let login: Vec<u8> = login.copied().chain([0; 4]).collect();
+            {
+                let mut card = card.lock().unwrap();
+                Card::new(&mut *card).attempts_left().unwrap();
+                assert_eq!(card.process(&login).unwrap(), [0x90, 0x00]);
+            }
+            let (outcome, _) = sign(
+                &card,
+                &mut signer,
+                job(certificate, PIN, cancelled_from),
+                &Shown::default(),
+            );
+            assert!(outcome.result.is_err());
+            assert!(card.lock().unwrap().is_verified(), "call {cancelled_from}");
         }
     }
 
     /// The card can change at each step up to the PIN command.
     #[test]
     fn a_replacement_card_gets_no_pin() {
-        for changes_from in [1, 2] {
+        for changes_from in 1.. {
             let (card, mut signer, certificate) = read(Scenario::Normal);
             let screen = Shown {
                 changes_from,
                 ..Shown::default()
             };
             let (outcome, answers) = sign(&card, &mut signer, job(certificate, PIN, 0), &screen);
+            if outcome.result.is_ok() {
+                assert!(changes_from > 5, "not a check for each command");
+                break;
+            }
             assert!(matches!(outcome.result, Err(Error::CardRemoved)));
             assert_eq!(answers, [Answer::Failed]);
             assert_eq!(pins(&card), 0, "changed at look {changes_from}");

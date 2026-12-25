@@ -560,8 +560,9 @@ impl Transport for VirtualCard {
         if self.removed {
             return Err(Error::CardRemoved);
         }
+        let before = (self.received.len(), self.resets);
         operation(self);
-        if end == End::Reset {
+        if end == End::Reset && before != (self.received.len(), self.resets) {
             self.reset();
         }
         Ok(())

@@ -244,23 +244,7 @@ fn through_pcscd() {
     assert!(other.read_identity().is_ok());
     drop(other);
 
-    // Another program logs in and stays logged in.
-    let mut other = PcscTransport::connect(READER).unwrap();
-    other
-        .transaction(End::Leave, &mut |channel| {
-            for command in [SELECT, "00 20 00 80 08 35 36 37 38 00 00 00 00"] {
-                assert_eq!(channel.transmit(&bytes(command)).unwrap(), [0x90, 0x00]);
-            }
-        })
-        .unwrap();
-    assert!(matches!(card.attempts_left(), Err(Error::AlreadyVerified)));
-    assert!(virtual_card.lock().unwrap().is_verified());
-    // The reset inside the transaction ends that login.
-    let resets = virtual_card.lock().unwrap().resets();
-    card.verify_pin(&pin("5678"), LastAttempt::Refuse).unwrap();
-    assert!(virtual_card.lock().unwrap().resets() >= resets + 2);
-    assert!(!virtual_card.lock().unwrap().is_verified());
-    drop(other);
+    other_login(&mut card, &virtual_card);
 
     // A reset must not look like a removal of the card.
     assert!(events.try_recv().is_err());
@@ -283,6 +267,31 @@ fn through_pcscd() {
 
     failed_resets(&virtual_card, daemon);
     idle_monitor(&virtual_card);
+}
+
+/// Another program logs in and stays logged in.
+fn other_login(card: &mut Card<PcscTransport>, virtual_card: &Mutex<VirtualCard>) {
+    let pin = Pin::new("5678").unwrap();
+    let mut other = PcscTransport::connect(READER).unwrap();
+    other
+        .transaction(End::Leave, &mut |channel| {
+            for command in [SELECT, "00 20 00 80 08 35 36 37 38 00 00 00 00"] {
+                assert_eq!(channel.transmit(&bytes(command)).unwrap(), [0x90, 0x00]);
+            }
+        })
+        .unwrap();
+    assert!(matches!(card.attempts_left(), Err(Error::AlreadyVerified)));
+    assert!(virtual_card.lock().unwrap().is_verified());
+    // A transaction without a command leaves that login.
+    let mut unused = PcscTransport::connect(READER).unwrap();
+    unused.transaction(End::Reset, &mut |_| {}).unwrap();
+    drop(unused);
+    assert!(virtual_card.lock().unwrap().is_verified());
+    // The reset inside the transaction ends that login.
+    let resets = virtual_card.lock().unwrap().resets();
+    card.verify_pin(&pin, LastAttempt::Refuse).unwrap();
+    assert!(virtual_card.lock().unwrap().resets() >= resets + 2);
+    assert!(!virtual_card.lock().unwrap().is_verified());
 }
 
 /// The card does not reset at the end of a transaction.
@@ -328,7 +337,8 @@ fn failed_resets(card: &Arc<Mutex<VirtualCard>>, daemon: Daemon) {
     let mut inserted = Some(insert(card));
     thread::sleep(SETTLE);
     let mut transport = PcscTransport::connect(READER).unwrap();
-    let ended = transport.transaction(End::Reset, &mut |_| {
+    let ended = transport.transaction(End::Reset, &mut |channel| {
+        channel.transmit(&bytes(SELECT)).unwrap();
         remove(inserted.take().unwrap());
         thread::sleep(SETTLE);
     });
@@ -339,7 +349,10 @@ fn failed_resets(card: &Arc<Mutex<VirtualCard>>, daemon: Daemon) {
     thread::sleep(SETTLE);
     let mut transport = PcscTransport::connect(READER).unwrap();
     let mut daemon = Some(daemon);
-    let ended = transport.transaction(End::Reset, &mut |_| drop(daemon.take()));
+    let ended = transport.transaction(End::Reset, &mut |channel| {
+        channel.transmit(&bytes(SELECT)).unwrap();
+        drop(daemon.take());
+    });
     assert!(matches!(ended, Err(Error::ResetFailed(None))), "{ended:?}");
     remove(inserted);
 }

@@ -101,8 +101,11 @@ enum Ending {
 pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageReply>) {
     let signing = window.signing();
     // A card that did not reset gets no further work. The warning stays.
-    if signing.not_reset.borrow().is_some() {
+    if let Some(warning) = &*signing.not_reset.borrow() {
         reply.send(Answer::Failed);
+        if warning.root().is_none() {
+            warning.present(Some(window));
+        }
         window.present();
         return;
     }
@@ -460,8 +463,12 @@ fn finish(window: &Window, ending: Ending) {
                 #[weak]
                 window,
                 async move {
-                    // The worker drops the other end when the card leaves.
-                    let _ = left.recv().await;
+                    // The worker drops the other end when the card leaves. When
+                    // the service stops, nobody sees this, so the user must be
+                    // able to close the window.
+                    while left.recv().await.is_ok() {
+                        warning.set_can_close(true);
+                    }
                     warning.force_close();
                     window.signing().not_reset.take();
                 }
