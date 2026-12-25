@@ -135,3 +135,42 @@ version, run `mise lock --platform linux-x64,linux-arm64`.
 `mise run` does not install these tools on your computer. For your editor
 (for example rust-analyzer), run `mise install`. Code that uses GTK needs the
 system libraries, so an editor outside the container cannot check it.
+
+## Flatpak
+
+| Task                       | What it does                                                        |
+| -------------------------- | ------------------------------------------------------------------- |
+| `mise run flatpak`         | Builds `target/flatpak/steel-ARCH.flatpak`, and installs it if you have flatpak |
+| `mise run flatpak:smoke`   | Installs the bundle in an Ubuntu container and reads a virtual card |
+| `mise run flatpak:sources` | Writes the crates of `Cargo.lock` for the offline build             |
+
+The manifest is `build-aux/me.dusansimic.Steel.yaml`. Both tasks use privileged
+containers, because flatpak makes its own sandbox. The first run downloads some
+gigabytes. The volumes `steel-flatpak*` keep the downloads for all worktrees.
+
+Run `flatpak:sources` after each change of `Cargo.lock`. `mise run lint` fails
+when you forget it.
+
+`build-aux/flatpak/srb-id-pkcs11.yaml` builds the PKCS#11 module. It needs
+`vendor/` and `build-aux/build-module.sh`. To use it, add
+`- flatpak/srb-id-pkcs11.yaml` to the modules of the manifest, before `steel`.
+The app finds the module in `/app/lib/steel/`.
+
+## Releases
+
+1. Set the version in `Cargo.toml`, `meson.build` and the metainfo (a new first
+   `<release>`). Run `mise run flatpak:sources` and `mise run release:check`.
+2. Merge, then push the tag `vVERSION`. `release.yml` runs CI for x86_64 and
+   aarch64 and makes a draft release.
+3. Do [release-check.md](release-check.md), then publish the draft.
+
+## The watch checks
+
+`watch.yml` runs them each week. It opens an issue when:
+
+- the scripts of the ePorezi login page change (`mise run watch:eporezi`),
+- an OpenSC release has the `srbeid` driver (`mise run watch:opensc`),
+- a crate has a security problem (`mise run watch:advisories`).
+
+On your computer the tasks only print the issue. After a change of the ePorezi
+page that does no harm, put the new hash into `docs/smartbox-page.sha256`.

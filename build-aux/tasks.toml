@@ -37,3 +37,35 @@ run = [
 description = "Open a shell in the development container"
 run = "build-aux/in-container.sh bash"
 interactive = true
+
+[flatpak]
+description = "Build the Flatpak bundle, and install it if this computer has flatpak"
+run = "build-aux/flatpak/run.sh"
+
+["flatpak:smoke"]
+description = "Install the Flatpak bundle in a container and read a virtual card"
+run = "build-aux/flatpak/smoke.sh"
+
+["flatpak:sources"]
+description = "Make the Cargo sources of the Flatpak again from Cargo.lock"
+run = "build-aux/in-container.sh build-aux/flatpak/cargo-sources.py"
+
+["watch:eporezi"]
+description = "Check if the ePorezi login page changed"
+run = "build-aux/in-container.sh build-aux/watch/eporezi.py"
+
+["watch:opensc"]
+description = "Check if an OpenSC release has the srbeid driver"
+run = "build-aux/in-container.sh build-aux/watch/opensc.py"
+
+["watch:advisories"]
+description = "Check the dependencies for security problems"
+run = "build-aux/in-container.sh build-aux/watch/advisories.py"
+
+["release:check"]
+description = "Check the version, and the tag of a release against it"
+run = "build-aux/check-version.sh"
+
+["release:draft"]
+description = "Make a draft release on GitHub (release.yml)"
+run = "build-aux/release/draft.sh"

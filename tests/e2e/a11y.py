@@ -30,14 +30,20 @@ def wait_until(what, condition, timeout=TIMEOUT):
 
 class Window:
     def __init__(self, pid):
+        """Without `pid`, the window of the only app with the program name `steel`."""
         self.pid = pid
+
+    def _is_ours(self, application):
+        if self.pid is None:
+            return application.get_name() == "steel"
+        return application.get_process_id() == self.pid
 
     def _application(self):
         desktop = Atspi.get_desktop(0)
         desktop.clear_cache()
         for index in range(desktop.get_child_count()):
             application = desktop.get_child_at_index(index)
-            if application and application.get_process_id() == self.pid:
+            if application and self._is_ours(application):
                 return application
         return None
 
@@ -100,6 +106,7 @@ class Window:
 
     def press(self, keys):
         """Types a key combination into the window, as xdotool writes it."""
+        process = [] if self.pid is None else ["--pid", str(self.pid)]
         subprocess.run(
             [
                 "xdotool",
@@ -107,8 +114,7 @@ class Window:
                 "--sync",
                 "--onlyvisible",
                 "--all",
-                "--pid",
-                str(self.pid),
+                *process,
                 "--name",
                 "Steel",
                 "windowfocus",

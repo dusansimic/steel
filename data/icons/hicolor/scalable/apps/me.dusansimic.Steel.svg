@@ -1,31 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- A smart card with a chip. The design is our own: it has no coat of arms, no
+     flag and does not copy an official document. Colours of the GNOME palette. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="face" x1="8" y1="26" x2="120" y2="98" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3584e4"/>
-      <stop offset="1" stop-color="#7d4f9e"/>
+    <linearGradient id="face" x1="8" y1="22" x2="120" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#62a0ea"/>
+      <stop offset="1" stop-color="#1c71d8"/>
     </linearGradient>
-    <linearGradient id="chip" x1="22" y1="44" x2="52" y2="68" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#f9e08e"/>
-      <stop offset="1" stop-color="#e0a62e"/>
+    <linearGradient id="chip" x1="20" y1="38" x2="56" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f9f06b"/>
+      <stop offset="1" stop-color="#f5c211"/>
     </linearGradient>
   </defs>
   <!-- The thickness of the card. -->
-  <rect x="8" y="30" width="112" height="76" rx="11" fill="#32295c"/>
-  <rect x="8" y="24" width="112" height="76" rx="11" fill="url(#face)"/>
-  <g fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5">
-    <path d="M8 82 C40 96 70 50 120 62"/>
-    <path d="M8 90 C42 102 72 60 120 72"/>
-    <path d="M12 96 C46 106 76 70 120 82"/>
+  <rect x="8" y="30" width="112" height="78" rx="10" fill="#1a5fb4"/>
+  <rect x="8" y="22" width="112" height="80" rx="10" fill="url(#face)"/>
+  <!-- The chip. -->
+  <rect x="19" y="37" width="40" height="32" rx="6" fill="url(#chip)"/>
+  <g fill="none" stroke="#c88800" stroke-width="2.5">
+    <path d="M19 48 H31 M19 58 H31 M47 48 H59 M47 58 H59 M39 37 V45 M39 61 V69"/>
+    <rect x="31" y="45" width="16" height="16" rx="4"/>
   </g>
-  <rect x="21" y="42" width="34" height="27" rx="5" fill="url(#chip)"/>
-  <g fill="none" stroke="#8a5d0c" stroke-width="1.6">
-    <path d="M21 51 H32 M21 60 H32 M44 51 H55 M44 60 H55 M38 42 V47 M38 64 V69"/>
-    <rect x="32" y="47" width="12" height="17" rx="3"/>
+  <!-- A place for a portrait, with no person. -->
+  <rect x="75" y="37" width="34" height="42" rx="5" fill="#ffffff"/>
+  <g fill="#3584e4">
+    <circle cx="92" cy="52" r="8"/>
+    <path d="M79 79 C79 68 84 63 92 63 C100 63 105 68 105 79 Z"/>
   </g>
   <g fill="#ffffff">
-    <rect x="68" y="47" width="39" height="6" rx="3" fill-opacity="0.95"/>
-    <rect x="68" y="59" width="27" height="6" rx="3" fill-opacity="0.6"/>
-    <rect x="21" y="82" width="56" height="6" rx="3" fill-opacity="0.6"/>
+    <rect x="19" y="79" width="40" height="6" rx="3"/>
+    <rect x="19" y="89" width="26" height="5" rx="2.5" fill-opacity="0.6"/>
   </g>
 </svg>

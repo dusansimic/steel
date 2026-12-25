@@ -1,0 +1,79 @@
+# The Flatpak of Steel. See docs/development.md.
+app-id: me.dusansimic.Steel
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  # The crate libxml makes its bindings with libclang.
+  - org.freedesktop.Sdk.Extension.llvm22
+command: steel
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # The card service of the system.
+  - --socket=pcsc
+  # Only for the local port of the ePorezi connection.
+  - --share=network
+  # The PKCS#11 module for the browser, and the p11-kit file that names it.
+  - --filesystem=xdg-data/steel:create
+  - --filesystem=xdg-config/pkcs11/modules:create
+# A bundle file does not contain the .Locale extension, so the translations stay
+# in the app.
+separate-locales: false
+
+modules:
+  # The client library of the card service. The runtime does not have it.
+  # Do not take 2.5 or newer yet: its client speaks protocol 4.6, and then fails
+  # with the 4.5 service of Fedora 44 and Ubuntu 26.04. A newer service accepts
+  # this older client. `mise run flatpak:smoke` shows whether it works.
+  - name: pcsc-lite
+    buildsystem: meson
+    config-opts:
+      - --buildtype=release
+      - -Dlibsystemd=false
+      - -Dlibudev=false
+      - -Dpolkit=false
+      - -Dusb=false
+      - -Dserial=false
+    # The daemon and the tools stay out. The system has its own daemon.
+    cleanup:
+      - /bin
+      - /sbin
+      - /etc
+      - /include
+      - /lib/pkgconfig
+      - /lib/systemd
+      - /lib/libpcscspy*
+      - /sysusers.d
+      - /share/doc
+      - /share/man
+      - /share/metainfo
+    sources:
+      - type: git
+        url: https://github.com/LudovicRousseau/PCSC.git
+        tag: 2.4.1
+        commit: 5a96d5b1c6a3658c581a793d01f6a00e1a44e360
+
+  - name: steel
+    buildsystem: meson
+    config-opts:
+      - --buildtype=release
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
+      env:
+        CARGO_HOME: /run/build/steel/cargo
+        CARGO_NET_OFFLINE: "true"
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - .flatpak-builder
+          - _build
+          - target
+          - test-output
+      - flatpak/cargo-sources.json
