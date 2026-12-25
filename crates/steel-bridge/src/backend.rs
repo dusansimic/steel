@@ -42,7 +42,7 @@ pub struct Failed;
 
 /// What Steel knows about the document. It comes from the bytes that the
 /// signature covers. [`SignRequest::xml`] has all of them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Purpose {
     /// The login to the portal.
     Login,
@@ -51,6 +51,17 @@ pub enum Purpose {
     TaxForm { name: String },
     /// Another document. The user must read it.
     Unknown,
+}
+
+/// The page writes the name of a form, so it can contain personal data.
+impl fmt::Debug for Purpose {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Login => "Login",
+            Self::TaxForm { .. } => "TaxForm",
+            Self::Unknown => "Unknown",
+        })
+    }
 }
 
 /// One signature that the user must confirm.

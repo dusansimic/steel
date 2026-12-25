@@ -25,6 +25,7 @@ const MAX_XML_BYTES: usize = 10 * 1024 * 1024;
 
 const MAX_FORM_NAME_CHARS: usize = 100;
 const MAX_TIMESTAMP_CHARS: usize = 40;
+const MAX_PREFIX_BYTES: usize = 4;
 /// The namespace of the Tax Administration. The root of a login or of a tax
 /// form has this one or none.
 const PORTAL_NAMESPACE: &str = "http://pid.purs.gov.rs";
@@ -201,6 +202,8 @@ fn is_login(canonical: &str) -> bool {
         let (start, rest) = canonical.strip_prefix('<')?.split_once('>')?;
         let name = start.split(' ').next()?;
         let expected = match name.strip_suffix(":envelopaEPrijave") {
+            // A prefix is signed text too. A short one, such as `ns1`, says nothing.
+            Some(prefix) if prefix.len() > MAX_PREFIX_BYTES => return None,
             Some(prefix) => format!("{name} xmlns:{prefix}=\"{PORTAL_NAMESPACE}\""),
             None => "envelopaEPrijave".to_owned(),
         };
@@ -497,6 +500,10 @@ mod tests {
             format!("<envelopaEPrijave xmlns='http://pid.purs.gov.rs'>{time}</envelopaEPrijave>"),
             format!("<envelopaEPrijave xmlns='urn:a'>{time}</envelopaEPrijave>"),
             format!("<p:envelopaEPrijave xmlns:p='urn:a'>{time}</p:envelopaEPrijave>"),
+            format!(
+                "<I_accept:envelopaEPrijave xmlns:I_accept='http://pid.purs.gov.rs'>{time}\
+                 </I_accept:envelopaEPrijave>"
+            ),
             format!("<other>{time}</other>"),
             format!("<a>{}</a>", envelope(time)),
             format!("<?before it?>{}", envelope(time)),
@@ -599,6 +606,11 @@ mod tests {
         ] {
             assert!(is_unknown(&xml), "{xml}");
         }
+    }
+
+    #[test]
+    fn debug_output_has_no_form_name() {
+        assert_eq!(format!("{:?}", tax_form("Petar 0101990710006")), "TaxForm");
     }
 
     /// A name that the user cannot see in full is not a name.
