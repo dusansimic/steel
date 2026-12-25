@@ -14,8 +14,9 @@ use steel_card::{Card, Error, Monitor, PcscTransport, ReaderEvent, Transport};
 use crate::photo::Portrait;
 use crate::{CardData, Certificates, Failure, Photo, State};
 
-/// One insertion of a card into a reader. An action of the user carries it, so
-/// that the action never goes to a card that came later.
+/// One insertion of a card into a reader, or its return to the screen after
+/// another card. An action of the user carries it, so that the action never goes
+/// to a card that came later.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Insertion(u64);
 
@@ -105,12 +106,16 @@ impl Board {
     fn remove(&mut self, reader: String) {
         let shown = self.cards.last().is_some_and(|(name, _)| *name == reader);
         self.cards.retain(|(name, _)| *name != reader);
-        match self.cards.last() {
+        match self.cards.last_mut() {
             None => self.show(State::NoCard { reader }),
-            // Do not read the other card: nobody inserted it now or asked for it.
-            Some((other, _)) if shown => self.show(State::CardWaiting {
-                reader: other.clone(),
-            }),
+            // Do not read the other card: nobody inserted it now or asked for
+            // it. The new number also stops an old read of this card.
+            Some((other, insertion)) if shown => {
+                self.insertions += 1;
+                *insertion = Insertion(self.insertions);
+                let reader = other.clone();
+                self.show(State::CardWaiting { reader });
+            }
             Some(_) => {}
         }
     }
@@ -623,6 +628,27 @@ mod tests {
         assert_eq!(*readers.lock().unwrap(), [A, B, A]);
         worker.send(removed(A));
         assert_eq!(now(&worker), ["no card"]);
+    }
+
+    #[test]
+    fn a_waiting_card_does_not_continue_an_old_read() {
+        let (updates, states) = async_channel::unbounded();
+        let mut board = Board {
+            cards: Vec::new(),
+            insertions: 0,
+            updates,
+        };
+        let old = board.apply(inserted(A)).unwrap().insertion;
+        board.apply(inserted(B));
+        board.apply(removed(B));
+        // The thread asks both questions: one before a read that was in the
+        // queue, the other one for each result.
+        assert_ne!(board.current(), old);
+        assert!(!board.publish(old, State::Reading));
+        let shown: Vec<_> = std::iter::from_fn(|| states.try_recv().ok())
+            .map(|update| update.state.name())
+            .collect();
+        assert_eq!(shown, ["reading", "reading", "card waiting"]);
     }
 
     #[test]
