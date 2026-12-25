@@ -27,6 +27,7 @@ stops if a patch does not apply.
 | Patch | Reason |
 | ----- | ------ |
 | `0001-serialise-the-entry-points.patch` | A use after free when two threads use the module |
+| `0002-erase-the-pin-and-close-failed-connections.patch` | Copies of the PIN stay in memory, and a failed `C_OpenSession` keeps its connection |
 
 `mise run module` builds the module. Its unit tests need `testdata/`, so run
 them in the original repository, with the patches applied.

@@ -117,14 +117,24 @@ def attribute(session, handle, kind):
     return value.raw[: template.length]
 
 
-def sign(session, key, data):
-    """Gives the first error and the signature."""
+def started(event):
+    """Waits until the thread is about to call the module, and then some time
+    more: nothing shows from outside that the call is in the module."""
+    assert event.wait(10), "a thread does not start"
+    time.sleep(1)
+
+
+def sign(session, key, data, in_signature=None):
+    """Gives the first error and the signature. Sets the event directly before
+    `C_Sign`."""
     mechanism = Mechanism(CKM_SHA256_RSA_PKCS, None, 0)
     result = call("C_SignInit", session, byref(mechanism), key)
     if result:
         return result, b""
     signature = ctypes.create_string_buffer(512)
     length = c_ulong(len(signature))
+    if in_signature:
+        in_signature.set()
     result = call(
         "C_Sign", session, c_char_p(data), len(data), signature, byref(length)
     )
@@ -145,13 +155,19 @@ def close_during_a_signature(slot, key, public):
     """The module must close the session only after the signature."""
     session = open_session(slot)
     data = b"data of a session that closes during the signature"
+    in_signature, in_close = threading.Event(), threading.Event()
+
+    def close():
+        in_close.set()
+        return call("C_CloseSession", session)
+
     # The card is free again before the pool waits for its threads.
     with ThreadPoolExecutor() as pool, card_held():
-        signing = pool.submit(sign, session, key, data)
-        time.sleep(1)
+        signing = pool.submit(sign, session, key, data, in_signature)
+        started(in_signature)
         assert not signing.done(), "the signature does not wait for the card"
-        closing = pool.submit(call, "C_CloseSession", session)
-        time.sleep(1)
+        closing = pool.submit(close)
+        started(in_close)
     result, signature = signing.result()
     assert result == 0, f"the signature gives {result:#x}"
     check_signature(public, data, signature)

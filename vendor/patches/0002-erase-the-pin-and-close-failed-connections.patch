@@ -1,0 +1,77 @@
+Erase the PIN copies and close failed connections
+
+Upstream: ubavic/srb-id-pkcs11 at 7a1190ae50818287c68ae33576f86f28e1282ad4,
+after 0001-serialise-the-entry-points.patch.
+
+C_Login and C_SetPIN copy the PIN to the stack and leave it there. Erase the
+copies on each return.
+
+When C_OpenSession cannot read the card, it keeps the connection to the card,
+and nobody can close it any more. Close it and free the objects.
+
+diff --git a/src/p11_session.zig b/src/p11_session.zig
+index c965a90..3d07beb 100644
+--- a/src/p11_session.zig
++++ b/src/p11_session.zig
+@@ -1,3 +1,4 @@
++const std = @import("std");
+ const pkcs = @import("pkcs");
+ 
+ const PaddedPin = @import("smart-card/PaddedPin.zig");
+@@ -188,8 +189,9 @@ pub fn login(
+     if (current_session.loggedIn(state.io))
+         return error.UserAlreadyLoggedIn;
+ 
+-    const padded_pin = PaddedPin.construct(pin.?[0..pin_length]) catch
++    var padded_pin = PaddedPin.construct(pin.?[0..pin_length]) catch
+         return error.PinIncorrect;
++    defer std.crypto.secureZero(u8, std.mem.asBytes(&padded_pin));
+ 
+     try current_session.login(state.io, &padded_pin);
+ 
+diff --git a/src/p11_slot_and_token.zig b/src/p11_slot_and_token.zig
+index f052178..5e3c946 100644
+--- a/src/p11_slot_and_token.zig
++++ b/src/p11_slot_and_token.zig
+@@ -374,9 +374,11 @@ pub fn setPIN(
+     if (old_pin == null or new_pin == null)
+         return error.ArgumentsBad;
+ 
+-    const padded_old_pin = try PaddedPin.construct(old_pin.?[0..old_pin_len]);
++    var padded_old_pin = try PaddedPin.construct(old_pin.?[0..old_pin_len]);
++    defer std.crypto.secureZero(u8, std.mem.asBytes(&padded_old_pin));
+ 
+-    const padded_new_pin = try PaddedPin.construct(new_pin.?[0..new_pin_len]);
++    var padded_new_pin = try PaddedPin.construct(new_pin.?[0..new_pin_len]);
++    defer std.crypto.secureZero(u8, std.mem.asBytes(&padded_new_pin));
+ 
+     try current_session.setPin(state.allocator, state.io, &padded_old_pin, &padded_new_pin);
+ }
+diff --git a/src/session/SessionState.zig b/src/session/SessionState.zig
+index 990f0c6..02b4eae 100644
+--- a/src/session/SessionState.zig
++++ b/src/session/SessionState.zig
+@@ -63,6 +63,9 @@ pub fn SessionState(comptime Card: type) type {
+                 .operation = .none,
+             };
+ 
++            // Also frees the objects and ends the connection to the card.
++            errdefer new_session.closeSession(allocator) catch {};
++
+             try new_session.loadObjects(allocator);
+ 
+             state.sessions.put(session_id, new_session) catch
+diff --git a/src/smart-card/Card.zig b/src/smart-card/Card.zig
+index ec4dc32..a811214 100644
+--- a/src/smart-card/Card.zig
++++ b/src/smart-card/Card.zig
+@@ -369,7 +369,8 @@ pub fn connect(
+             else => error.DeviceError,
+         };
+ 
+-    const card = Card{ .smart_card = smart_handle };
++    var card = Card{ .smart_card = smart_handle };
++    errdefer card.disconnect() catch {};
+ 
+     try card.initCrypto(allocator);
+ 
