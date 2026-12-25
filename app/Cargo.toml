@@ -16,6 +16,7 @@ async-channel.workspace = true
 gettext-rs.workspace = true
 glib.workspace = true
 gtk.workspace = true
+pangocairo.workspace = true
 pcsc.workspace = true
 steel-card.workspace = true
 steel-virtual-card = { workspace = true, optional = true }

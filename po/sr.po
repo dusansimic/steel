@@ -439,3 +439,83 @@ msgstr "_Прочитај картицу"
 #: app/src/sign_in_page.rs
 msgid "Read the card to see its certificates."
 msgstr "Прочитајте картицу да бисте видели њене сертификате."
+
+#: app/ui/card-page.blp
+msgid "_Save PDF…"
+msgstr "_Сачувај ПДФ…"
+
+#: app/ui/card-page.blp
+msgid "_Print…"
+msgstr "_Одштампај…"
+
+#: app/ui/shortcuts-dialog.blp
+msgid "Save as PDF"
+msgstr "Сачувај као ПДФ"
+
+#: app/ui/shortcuts-dialog.blp
+msgid "Print"
+msgstr "Штампај"
+
+#: app/src/export.rs
+msgid "PDF Documents"
+msgstr "ПДФ документи"
+
+#: app/src/export.rs
+msgid "Save PDF"
+msgstr "Сачувај ПДФ"
+
+#: app/src/export.rs
+msgid "_Save"
+msgstr "_Сачувај"
+
+#: app/src/export.rs
+msgid "PDF saved"
+msgstr "ПДФ је сачуван"
+
+#: app/src/export.rs
+msgid "Open"
+msgstr "Отвори"
+
+#: app/src/export.rs
+msgid "Could Not Open the PDF"
+msgstr "ПДФ није отворен"
+
+#: app/src/export.rs
+msgid "Could Not Save the PDF"
+msgstr "ПДФ није сачуван"
+
+#: app/src/export.rs
+msgid "Could Not Print"
+msgstr "Штампање није успело"
+
+#: app/src/export.rs
+msgid "There is not enough free space."
+msgstr "Нема довољно слободног простора."
+
+#: app/src/export.rs
+msgid "You do not have permission to write in this folder."
+msgstr "Немате дозволу за упис у ову фасциклу."
+
+#: app/src/export.rs
+msgid "The file could not be written."
+msgstr "Датотека није уписана."
+
+#: app/src/export.rs
+msgid "_Close"
+msgstr "_Затвори"
+
+#: app/src/sheet.rs
+msgid "Card data"
+msgstr "Подаци са картице"
+
+#: app/src/sheet.rs
+msgid "Created on {date}"
+msgstr "Направљено {date}"
+
+#: app/src/sheet.rs
+msgid "Page {page} of {pages}"
+msgstr "Страна {page} од {pages}"
+
+#: app/src/sheet.rs
+msgid "Steel read this data from the card. This is not an official document."
+msgstr "Ове податке је са картице прочитала апликација Steel. Ово није службени документ."

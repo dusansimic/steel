@@ -11,9 +11,11 @@ mod card_page;
 mod card_picture;
 #[cfg(feature = "demo")]
 pub mod demo;
+mod export;
 pub mod photo;
 mod present;
 mod reader_art;
+mod sheet;
 mod sign_in_page;
 mod state;
 mod window;
@@ -21,6 +23,7 @@ mod window_state;
 pub mod worker;
 
 pub use application::{APP_ID, application, init, run};
+pub use sheet::Sheet;
 pub use state::{CardData, Certificates, Failure, Photo, State};
 pub use window::Window;
 

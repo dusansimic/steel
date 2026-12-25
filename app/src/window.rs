@@ -3,6 +3,7 @@ use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 
 use crate::card_page::CardPage;
+use crate::export::Export;
 use crate::sign_in_page::SignInPage;
 use crate::worker::{Insertion, Message, Update, Worker};
 use crate::{State, present, window_state};
@@ -26,6 +27,7 @@ mod imp {
         pub worker: OnceCell<Worker>,
         /// The insertion that the last state of the worker is about.
         pub insertion: Cell<Insertion>,
+        pub export: Export,
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
     }
@@ -51,6 +53,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.obj().add_actions();
+            self.export.add_actions(&self.obj());
             window_state::restore(&*self.obj());
         }
     }
@@ -105,12 +108,17 @@ impl Window {
         let today = present::today();
         let announcement = imp.card_page.show_state(state, today);
         imp.sign_in_page.show_state(state, today);
+        imp.export.show_state(state);
         if imp.state_name.replace(state.name()) != state.name() {
             glib::g_debug!("steel", "state: {}", state.name());
             if let Some(text) = announcement {
                 self.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
             }
         }
+    }
+
+    pub(crate) fn add_toast(&self, toast: adw::Toast) {
+        self.imp().toasts.add_toast(toast);
     }
 
     fn add_actions(&self) {

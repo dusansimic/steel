@@ -283,7 +283,39 @@ template $SteelCardPage: Adw.Bin {
             }
 
             [picture]
-            $SteelCardPicture picture {}
+            Box {
+              orientation: vertical;
+              spacing: 18;
+
+              $SteelCardPicture picture {}
+
+              Box export_buttons {
+                halign: center;
+                spacing: 12;
+                visible: false;
+
+                Button {
+                  label: _("_Save PDF…");
+                  use-underline: true;
+                  action-name: "win.save-pdf";
+
+                  styles [
+                    "pill",
+                    "suggested-action",
+                  ]
+                }
+
+                Button {
+                  label: _("_Print…");
+                  use-underline: true;
+                  action-name: "win.print";
+
+                  styles [
+                    "pill",
+                  ]
+                }
+              }
+            }
 
             [data]
             Box {

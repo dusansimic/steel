@@ -23,7 +23,7 @@ mise run ci
 | `mise run dev`      | Starts the app with a virtual card on your display                          |
 | `mise run lint`     | Format, clippy, cargo-deny, shellcheck, actionlint, zizmor, ruff, data, po  |
 | `mise run test`     | Unit and integration tests, coverage in `test-output/coverage/`             |
-| `mise run test:gui` | Interface tests in a virtual X server, screenshots in `test-output/screenshots/` |
+| `mise run test:gui` | Interface tests in a virtual X server, screenshots in `test-output/screenshots/`, sample PDF files in `test-output/pdf/` |
 | `mise run test:e2e` | The real program with `pcscd` and a virtual card, in `test-output/e2e/`     |
 | `mise run ci`       | `lint` and the three test tasks, the same as GitHub                         |
 | `mise run shell`    | A shell in the container                                                    |
@@ -47,6 +47,10 @@ gives the light or dark style and the accent colour.
 `app/` has the GTK app. The Blueprint files are in `app/ui/`. The build script
 of the crate compiles them into a resource in the program, so `cargo build` and
 Meson do the same.
+
+`sheet.rs` draws the page for the printer and for the PDF file. GTK does not
+report a write error of the PDF export. Thus the file goes to a private
+directory first, and Steel copies it to the place that the user selected.
 
 One worker thread owns the card (`worker.rs`). It sends one `State` for each
 change, and the window shows only what the last state contains.

@@ -99,7 +99,9 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: screenshots
-          path: test-output/screenshots
+          path: |
+            test-output/screenshots
+            test-output/pdf
           retention-days: 7
           if-no-files-found: warn
 
