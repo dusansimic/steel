@@ -135,8 +135,11 @@ async fn save(window: Window, sheet: Sheet, _running: Running) {
             return;
         }
     };
+    // The user can close the window now. The application stays until the file is
+    // written.
+    let _hold = window.application().map(|application| application.hold());
     let result = match file.path() {
-        Some(path) => write(&window, sheet, path).await,
+        Some(path) => write(sheet, path).await,
         None => Err(io::ErrorKind::Unsupported.into()),
     };
     match result {
@@ -150,10 +153,8 @@ async fn save(window: Window, sheet: Sheet, _running: Running) {
 }
 
 /// Draws the PDF on the thread of the interface and writes it on another one.
-async fn write(window: &Window, sheet: Sheet, path: PathBuf) -> io::Result<()> {
+async fn write(sheet: Sheet, path: PathBuf) -> io::Result<()> {
     let pdf = render(sheet).await?;
-    // The application does not quit in the middle of the write.
-    let _hold = window.application().map(|application| application.hold());
     gio::spawn_blocking(move || write_file(&path, &pdf))
         .await
         .map_err(|_| io::Error::other("the write stopped"))?
@@ -205,29 +206,58 @@ fn open_failed(window: &Window) {
     window.add_toast(adw::Toast::new(&gettext("Could Not Open the PDF")));
 }
 
+/// A print that GTK did not finish yet.
+struct PrintJob {
+    window: glib::WeakRef<Window>,
+    running: Cell<Option<Running>>,
+}
+
+impl PrintJob {
+    fn end(&self) {
+        self.running.take();
+    }
+}
+
+impl Drop for PrintJob {
+    /// On some errors of the portal, GTK only drops the operation, without
+    /// `done`. The user must see this error too.
+    fn drop(&mut self) {
+        if self.running.take().is_some()
+            && let Some(window) = self.window.upgrade()
+        {
+            // Not here: GTK is in the middle of the drop.
+            glib::idle_add_local_once(move || print_failed(&window, None));
+        }
+    }
+}
+
 fn print(window: &Window, sheet: &Sheet, running: Running) {
     let operation = sheet.operation();
     operation.set_allow_async(true);
-    // The print ends with `done`. On some errors of the portal, GTK only drops
-    // the operation, and this closure with it.
-    let running = Cell::new(Some(running));
+    let job = Rc::new(PrintJob {
+        window: window.downgrade(),
+        running: Cell::new(Some(running)),
+    });
     operation.connect_done(glib::clone!(
         #[weak]
         window,
+        #[strong]
+        job,
         move |operation, result| {
-            running.take();
+            job.end();
             if result == gtk::PrintOperationResult::Error {
                 print_failed(&window, operation.error().as_ref());
             }
         }
     ));
     if let Err(error) = operation.run(gtk::PrintOperationAction::PrintDialog, Some(window)) {
+        job.end();
         print_failed(window, Some(&error));
     }
 }
 
 fn print_failed(window: &Window, error: Option<&glib::Error>) {
-    let logged = error.map_or_else(String::new, log_text);
+    let logged = error.map_or_else(|| "no reason".to_owned(), log_text);
     glib::g_message!("steel", "print failed: {logged}");
     let message = error.map_or("", glib::Error::message);
     alert(window, &gettext("Could Not Print"), message);
@@ -253,6 +283,10 @@ fn reason(error: &io::Error) -> String {
 }
 
 fn alert(window: &Window, title: &str, body: &str) {
+    // The user closed the window during the export.
+    if window.application().is_none() {
+        return;
+    }
     let dialog = adw::AlertDialog::new(Some(title), Some(body));
     dialog.add_response("close", &gettext("_Close"));
     dialog.present(Some(window));

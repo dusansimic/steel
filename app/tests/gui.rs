@@ -40,6 +40,10 @@ const TESTS: &[Test] = &[
         futures_run_during_the_export,
     ),
     ("one_export_at_a_time", one_export_at_a_time),
+    (
+        "a_closed_window_does_not_stop_a_save",
+        a_closed_window_does_not_stop_a_save,
+    ),
     ("save_shows_why_it_failed", save_shows_why_it_failed),
     ("print_dialog", print_dialog),
     ("removal_clears_the_data", removal_clears_the_data),
@@ -878,6 +882,26 @@ fn one_export_at_a_time(application: &adw::Application) {
     assert_eq!(enabled(&window), [false, false]);
     show(&window, &card);
     assert_eq!(enabled(&window), [true, true]);
+}
+
+/// The test has its own main loop, so this does not prove that the application
+/// stays. It proves that the save needs no open window.
+fn a_closed_window_does_not_stop_a_save(application: &adw::Application) {
+    let folder = TemporaryDirectory::new();
+    let window = open(application, 480, 720);
+    show(&window, &State::Card(normal()));
+    let dialog = file_dialog(&window);
+    choose(&dialog, &folder.0);
+    window.close();
+    assert!(window.application().is_none());
+    wait_until("the PDF", || {
+        std::fs::read_dir(&folder.0)
+            .expect("the folder exists")
+            .any(|entry| entry.is_ok_and(|entry| entry.path().extension() == Some("pdf".as_ref())))
+    });
+    // The end of the save shows nothing, because nobody can see it.
+    pump(Duration::from_millis(200));
+    assert!(dialog_window("GtkFileChooserDialog").is_none());
 }
 
 /// An empty directory that goes away with the test.
