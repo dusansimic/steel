@@ -16,43 +16,61 @@ template $SteelCardPage: Adw.Bin {
     StackPage {
       name: "service";
 
-      child: Adw.StatusPage {
+      child: Adw.StatusPage service_page {
         icon-name: "dialog-warning-symbolic";
         title: _("Smart Card Service Is Not Running");
         description: _("Run this command in a terminal. Steel continues as soon as the service runs.");
 
-        child: Adw.Clamp {
-          maximum-size: 460;
+        child: Box {
+          orientation: vertical;
+          spacing: 24;
 
-          ListBox {
-            selection-mode: none;
+          Adw.Clamp {
+            maximum-size: 460;
 
-            styles [
-              "boxed-list",
-            ]
-
-            Adw.ActionRow service_row {
-              title: _("Command");
-              subtitle: "sudo systemctl enable --now pcscd.socket";
-              subtitle-selectable: true;
+            ListBox {
+              selection-mode: none;
 
               styles [
-                "property",
-                "command",
+                "boxed-list",
               ]
 
-              [suffix]
-              Button {
-                icon-name: "edit-copy-symbolic";
-                tooltip-text: _("Copy Command");
-                valign: center;
-                clicked => $copy_command() swapped;
+              Adw.ActionRow service_row {
+                title: _("Command");
+                subtitle: "sudo systemctl enable --now pcscd.socket";
+                subtitle-selectable: true;
 
                 styles [
-                  "flat",
+                  "property",
+                  "command",
                 ]
+
+                [suffix]
+                Button {
+                  icon-name: "edit-copy-symbolic";
+                  tooltip-text: _("Copy Command");
+                  valign: center;
+                  clicked => $copy_command() swapped;
+
+                  styles [
+                    "flat",
+                  ]
+                }
               }
             }
+          }
+
+          Button close_button {
+            label: _("_Close Steel");
+            use-underline: true;
+            action-name: "app.quit";
+            halign: center;
+            visible: false;
+
+            styles [
+              "pill",
+              "suggested-action",
+            ]
           }
         };
       };

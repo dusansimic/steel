@@ -70,6 +70,29 @@ dialogs runs at a time.
 The interface tests (`app/tests/gui.rs`) run one time in each language. `mise run
 test:gui -- copy` runs only the tests that have `copy` in the name.
 
+## Browser support for eUprava
+
+The browser loads the PKCS#11 module, so Steel only installs it.
+`browser_support.rs` has the files, and `browser.rs` the row and the dialogs.
+
+| File                                        | Content                          |
+| ------------------------------------------- | -------------------------------- |
+| `~/.local/share/steel/libsrb-id-pkcs11.so`  | A copy of the module of Steel    |
+| `~/.config/pkcs11/modules/steel.module`     | Tells p11-kit where the copy is  |
+
+In the Flatpak, these are the directories of the host (`HOST_XDG_DATA_HOME` and
+`HOST_XDG_CONFIG_HOME`, or the defaults). The first line of `steel.module` shows
+that Steel wrote it. Steel does not replace or delete a file without this line
+on its own. A new module replaces the old file, so a browser that loaded the old
+one keeps it.
+
+Meson installs the module into `LIBDIR/steel/` when `mise run module` built it,
+and Steel finds it there. Without it, a development build cannot install the
+support. A debug build takes the file that `STEEL_MODULE_SOURCE` names instead.
+
+The interface tests use a new home directory for each test, and a fake browser
+that only writes down the addresses that Steel opens.
+
 ## Translations
 
 The text in the source is English. `po/sr.po` is Serbian Cyrillic and
@@ -101,7 +124,12 @@ opens a test page (`tests/e2e/eporezi.html`) in Firefox or Chromium, at the
 address of ePorezi. No request leaves the computer.
 
 The tests use the real ports of the bridge, so they run one after the other in
-the container. `mise run test:e2e -- -k e4` runs one scenario. When a test
+the container. `mise run test:e2e -- -k e4` runs one scenario.
+
+E9 (`tests/e2e/e9_euprava.py`) installs the browser support in Steel, and then
+the Firefox of Fedora logs in to a local TLS server with the card. p11-kit
+ignores the module files of the user root, so `test-e2e.sh` runs E9 as the user
+`nobody`. The test is a separate run, so that the other tests do not collect it. When a test
 fails, `test-output/e2e/<test>/` has the logs, the screenshots and the
 Playwright trace.
 
@@ -206,10 +234,9 @@ gigabytes. The volumes `steel-flatpak*` keep the downloads for all worktrees.
 Run `flatpak:sources` after each change of `Cargo.lock`. `mise run lint` fails
 when you forget it.
 
-`build-aux/flatpak/srb-id-pkcs11.yaml` builds the PKCS#11 module. It needs
-`vendor/` and `build-aux/build-module.sh`. To use it, add
-`- flatpak/srb-id-pkcs11.yaml` to the modules of the manifest, before `steel`.
-The app finds the module in `/app/lib/steel/`.
+`build-aux/flatpak/srb-id-pkcs11.yaml` builds the PKCS#11 module from `vendor/`
+into `/app/lib/steel/`. `mise run flatpak:smoke` installs the browser support
+from the Flatpak and checks it with p11-kit of the test system.
 
 ## Releases
 

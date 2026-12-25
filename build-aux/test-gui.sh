@@ -14,6 +14,18 @@ cargo test --locked -p steel --features demo --test gui --no-run
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 
+# The browser of the tests only writes down each address that Steel opens. So no
+# test reaches a portal.
+export STEEL_TEST_OPENED=$home/opened
+mkdir -p "$home/.local/share/applications" "$home/config"
+# shellcheck disable=SC2016 # The script expands $1 when it runs.
+printf '#!/bin/sh\necho "$1" >>"%s"\n' "$STEEL_TEST_OPENED" >"$home/browser"
+chmod +x "$home/browser"
+printf '[Desktop Entry]\nType=Application\nName=Test Browser\nExec=%s %%u\n' "$home/browser" \
+    >"$home/.local/share/applications/steel-test-browser.desktop"
+printf '[Default Applications]\nx-scheme-handler/https=steel-test-browser.desktop\n' \
+    >"$home/config/mimeapps.list"
+
 for locale in en=en_US.UTF-8 sr=sr_RS.UTF-8 sr@latin=sr_RS.UTF-8@latin; do
     env \
         HOME="$home" XDG_STATE_HOME="$home/state" XDG_CONFIG_HOME="$home/config" \

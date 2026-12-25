@@ -29,9 +29,11 @@ def wait_until(what, condition, timeout=TIMEOUT):
 
 
 class Window:
-    def __init__(self, pid):
-        """Without `pid`, the window of the only app with the program name `steel`."""
+    def __init__(self, pid, title="Steel"):
+        """Without `pid`, the window of the only app with the program name `steel`.
+        `title` is a part of the title of the window, for the keyboard."""
         self.pid = pid
+        self.title = title
 
     def _is_ours(self, application):
         if self.pid is None:
@@ -104,6 +106,29 @@ class Window:
     def wait_for(self, text):
         wait_until(f"the window shows {text!r}", lambda: self.shows(text))
 
+    def click(self, name):
+        """Presses the object on the screen with this name, when it is ready."""
+
+        def ready():
+            for node in self.nodes():
+                states = node.get_state_set()
+                if (
+                    node.get_name() == name
+                    and states.contains(Atspi.StateType.SHOWING)
+                    and states.contains(Atspi.StateType.SENSITIVE)
+                    and node.get_action_iface()
+                    and node.get_action_iface().get_n_actions()
+                ):
+                    return node
+            return None
+
+        node = wait_until(f"{name!r} can be pressed", ready)
+        assert node.get_action_iface().do_action(0), f"{name!r} was not pressed"
+
+    def focus(self):
+        """Gives the window the keyboard. There is no window manager that does."""
+        self._xdotool()
+
     def press(self, keys):
         """Types a key combination into the window, as xdotool writes it."""
         self._xdotool("key", keys)
@@ -123,7 +148,7 @@ class Window:
                 "--all",
                 *process,
                 "--name",
-                "Steel",
+                self.title,
                 "windowfocus",
                 "--sync",
                 *action,
@@ -131,3 +156,22 @@ class Window:
             check=True,
             timeout=TIMEOUT,
         )
+
+
+def focused_menu_item(window):
+    for node in window.nodes():
+        states = node.get_state_set()
+        if node.get_role() == Atspi.Role.MENU_ITEM and states.contains(
+            Atspi.StateType.FOCUSED
+        ):
+            return node
+    return None
+
+
+def remove_browser_support(window):
+    """With the menu of the row "Browser support". The menu has one item, and it
+    has the focus. GTK gives this item no name, so the caller checks the result."""
+    window.click("Browser Support Menu")
+    item = wait_until("the menu", lambda: focused_menu_item(window))
+    assert item.get_action_iface().do_action(0), "the item was not pressed"
+    window.wait_for("Not Installed")

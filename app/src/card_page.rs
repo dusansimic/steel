@@ -28,6 +28,10 @@ mod imp {
         #[template_child]
         pub service_row: TemplateChild<adw::ActionRow>,
         #[template_child]
+        pub service_page: TemplateChild<adw::StatusPage>,
+        #[template_child]
+        pub close_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub reader_art: TemplateChild<ReaderArt>,
         #[template_child]
         pub reader_title: TemplateChild<gtk::Label>,
@@ -102,6 +106,14 @@ impl CardPage {
     fn copy_command(&self) {
         let command = self.imp().service_row.subtitle().unwrap_or_default();
         copy(self.upcast_ref(), &command, &gettext("Command copied"));
+    }
+
+    pub fn require_restart_for_service(&self) {
+        let imp = self.imp();
+        imp.service_page.set_description(Some(&gettext(
+            "Run this command in a terminal. Then close Steel and start it again.",
+        )));
+        imp.close_button.set_visible(true);
     }
 
     /// Returns the text that tells a screen reader about the state.

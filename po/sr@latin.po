@@ -901,3 +901,191 @@ msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice. PIN nije promenje
 #: app/src/pin_change.rs
 msgid "The PIN of no card changed. Try again."
 msgstr "Nijednoj kartici PIN nije promenjen. Pokušajte ponovo."
+
+#: app/src/browser.rs
+msgid "Install Browser Support?"
+msgstr "Instalirati podršku za pregledač?"
+
+#: app/src/browser.rs
+msgid "The browser needs it to use your card for eUprava. Steel writes two files in your home folder. An administrator password is not necessary."
+msgstr "Pregledaču je ova podrška potrebna da bi koristio vašu karticu za eUpravu. Steel upisuje dve datoteke u vašu ličnu fasciklu. Administratorska lozinka nije potrebna."
+
+#: app/src/browser.rs
+msgid "Open _Without It"
+msgstr "Otvori _bez nje"
+
+#: app/src/browser.rs
+msgid "_Install and Open"
+msgstr "_Instaliraj i otvori"
+
+#: app/src/browser.rs
+msgid "Reads your card"
+msgstr "Čita vašu karticu"
+
+#: app/src/browser.rs
+msgid "Tells the browser about it"
+msgstr "Pregledaču pokazuje gde je modul"
+
+#: app/src/browser.rs
+msgid "Could Not Install Browser Support"
+msgstr "Podrška za pregledač nije instalirana"
+
+#: app/src/browser.rs
+msgid "Steel did not write {file}, or cannot read it. If you replace the file, its settings are lost."
+msgstr "Datoteku {file} nije upisao Steel ili ona ne može da se pročita. Ako je zamenite, njena podešavanja će biti izgubljena."
+
+#: app/src/browser.rs
+msgid "Replace the File?"
+msgstr "Zameniti datoteku?"
+
+#: app/src/browser.rs
+msgid "_Replace"
+msgstr "_Zameni"
+
+#: app/src/browser.rs
+msgid "Restart Your Browser"
+msgstr "Ponovo pokrenite pregledač"
+
+#: app/src/browser.rs
+msgid "Browser support is installed. If your browser is open, close all its windows and open it again."
+msgstr "Podrška za pregledač je instalirana. Ako je pregledač otvoren, zatvorite sve njegove prozore i ponovo ga otvorite."
+
+#: app/src/browser.rs
+msgid "Browser support removed"
+msgstr "Podrška za pregledač je uklonjena"
+
+#: app/src/browser.rs
+msgid "Could Not Remove Browser Support"
+msgstr "Podrška za pregledač nije uklonjena"
+
+#: app/src/browser.rs
+msgid "Steel cannot change {file}: {error}"
+msgstr "Steel ne može da izmeni {file}: {error}"
+
+#: app/src/browser.rs
+msgid "_OK"
+msgstr "_U redu"
+
+#: app/src/card_page.rs
+msgid "Run this command in a terminal. Then close Steel and start it again."
+msgstr "Pokrenite ovu naredbu u terminalu. Zatim zatvorite Steel i ponovo ga pokrenite."
+
+#: app/src/portals.rs
+msgid "Choose “Qualified certificate” on the Page"
+msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
+
+#: app/src/portals.rs
+msgid "Then choose your login certificate and type your PIN."
+msgstr "Zatim izaberite sertifikat za prijavu i unesite PIN."
+
+#: app/src/portals.rs
+msgid "Restart the Browser"
+msgstr "Ponovo pokrenite pregledač"
+
+#: app/src/portals.rs
+msgid "Do this one time after the installation. Steel does not have to stay open."
+msgstr "Uradite to jednom posle instalacije. Steel ne mora da ostane otvoren."
+
+#: app/src/portals.rs
+msgid "Remove the Card After the Login"
+msgstr "Izvadite karticu posle prijave"
+
+#: app/src/portals.rs
+msgid "Until then, other programs can use your card without the PIN."
+msgstr "Do tada drugi programi mogu da koriste vašu karticu bez PIN-a."
+
+#: app/src/portals.rs
+msgid "The Browser Does Not Warn Before the Last PIN Attempt"
+msgstr "Pregledač ne upozorava pre poslednjeg pokušaja za PIN"
+
+#: app/src/portals.rs
+msgid "The Sign In view of Steel warns you when few attempts are left."
+msgstr "Prikaz „Prijava“ u programu Steel upozorava kada ostane malo pokušaja."
+
+#: app/src/portals.rs
+msgid "Browsers From Flathub or the Snap Store"
+msgstr "Pregledači sa Flathub-a ili iz Snap prodavnice"
+
+#: app/src/portals.rs
+msgid "Firefox and Chrome from there cannot use the card. Use the browser package of your distribution."
+msgstr "Firefox i Chrome odatle ne mogu da koriste karticu. Koristite paket pregledača iz svoje distribucije."
+
+#: app/src/portals.rs app/ui/sign-in-page.blp
+msgid "eUprava Help"
+msgstr "Pomoć za eUpravu"
+
+#: app/src/portals.rs
+msgid "Other Distributions Than Fedora"
+msgstr "Distribucije osim Fedora"
+
+#: app/src/portals.rs
+msgid "If the browser shows no certificate, close it and run one command in a terminal. The program modutil is in the package nss-tools or libnss3-tools."
+msgstr "Ako pregledač ne prikaže sertifikat, zatvorite ga i pokrenite jednu naredbu u terminalu. Program modutil je u paketu nss-tools ili libnss3-tools."
+
+#: app/src/sign_in_page.rs
+msgid "Firefox and Chromium can use your card"
+msgstr "Firefox i Chromium mogu da koriste vašu karticu"
+
+#: app/src/sign_in_page.rs
+msgid "Installed"
+msgstr "Instalirano"
+
+#: app/src/sign_in_page.rs
+msgid "The browser cannot use your card for eUprava yet"
+msgstr "Pregledač još ne može da koristi vašu karticu za eUpravu"
+
+#: app/src/sign_in_page.rs
+msgid "Not Installed"
+msgstr "Nije instalirano"
+
+#: app/src/sign_in_page.rs
+msgid "_Install"
+msgstr "_Instaliraj"
+
+#: app/src/sign_in_page.rs
+msgid "This version of Steel has a different module"
+msgstr "Ova verzija programa Steel ima drugačiji modul"
+
+#: app/src/sign_in_page.rs
+msgid "Update Available"
+msgstr "Dostupno ažuriranje"
+
+#: app/src/sign_in_page.rs
+msgid "_Update"
+msgstr "_Ažuriraj"
+
+#: app/src/sign_in_page.rs
+msgid "The settings file was changed or cannot be read"
+msgstr "Datoteka s podešavanjima je izmenjena ili ne može da se pročita"
+
+#: app/src/sign_in_page.rs
+msgid "Needs Attention"
+msgstr "Potrebna provera"
+
+#: app/src/sign_in_page.rs
+msgid "_Replace…"
+msgstr "_Zameni…"
+
+#: app/src/sign_in_page.rs
+msgid "This build of Steel has no browser module"
+msgstr "Ovo izdanje programa Steel nema modul za pregledač"
+
+#: app/ui/card-page.blp
+msgid "_Close Steel"
+msgstr "_Zatvori Steel"
+
+#: app/ui/sign-in-page.blp
+msgid "Choose “Qualified certificate” on the page"
+msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
+
+#: app/ui/sign-in-page.blp
+msgid "Browser support"
+msgstr "Podrška za pregledač"
+
+#: app/ui/sign-in-page.blp
+msgid "Browser Support Menu"
+msgstr "Meni podrške za pregledač"
+
+#: app/ui/sign-in-page.blp
+msgid "_Remove Browser Support"
+msgstr "_Ukloni podršku za pregledač"

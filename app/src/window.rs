@@ -4,6 +4,8 @@ use gtk::{gio, glib};
 use steel_bridge::{Config, SignRequest};
 
 use crate::bridge::{self, Bridge, BridgeStatus, PageEvent, PageReply};
+use crate::browser::{self, Browser};
+use crate::browser_support::{BrowserSupport, Status as BrowserStatus};
 use crate::card_page::CardPage;
 use crate::export::Export;
 use crate::pin_change::PinChange;
@@ -33,6 +35,7 @@ mod imp {
         pub insertion: Cell<Insertion>,
         pub export: Export,
         pub(crate) pin_change: PinChange,
+        pub(crate) browser: Browser,
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
         /// The `ePorezi` bridge, while the window is open.
@@ -64,6 +67,7 @@ mod imp {
             self.obj().add_actions();
             self.export.add_actions(&self.obj());
             self.pin_change.add_actions(&self.obj());
+            browser::add_actions(&self.obj());
             window_state::restore(&*self.obj());
         }
 
@@ -171,6 +175,25 @@ impl Window {
         ));
     }
 
+    /// Shows the state of the browser support, and lets the user change it.
+    pub fn set_browser_support(&self, support: BrowserSupport) {
+        browser::set(self, support);
+    }
+
+    pub(crate) fn browser(&self) -> &Browser {
+        &self.imp().browser
+    }
+
+    pub(crate) fn show_browser(&self, status: BrowserStatus, can_remove: bool) {
+        self.imp().sign_in_page.show_browser(status, can_remove);
+    }
+
+    /// The Flatpak started without the card service, and gets it only at the
+    /// next start.
+    pub fn require_restart_for_service(&self) {
+        self.imp().card_page.require_restart_for_service();
+    }
+
     /// The port of the bridge. `None` without a bridge.
     #[must_use]
     pub fn bridge_port(&self) -> Option<u16> {
@@ -260,11 +283,12 @@ impl Window {
                     .bridge_config
                     .get()
                     .is_some_and(|config| config.test_portal);
-                let url = name
-                    .and_then(glib::Variant::str)
-                    .and_then(|name| portals::url(name, test_portal));
-                if let Some(url) = url {
-                    portals::open(window, url);
+                let name = name.and_then(glib::Variant::str);
+                let url = name.and_then(|name| portals::url(name, test_portal));
+                match (name, url) {
+                    (Some("euprava"), Some(url)) => browser::open_euprava(window, url),
+                    (_, Some(url)) => portals::open(window, url),
+                    _ => {}
                 }
             })
             .build();

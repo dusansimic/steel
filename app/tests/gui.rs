@@ -21,6 +21,8 @@ use steel_virtual_card::{Scenario, VirtualCard};
 
 const READER: &str = "ACS ACR39U";
 
+#[path = "gui/browser.rs"]
+mod browser;
 #[path = "gui/pin.rs"]
 mod pin;
 #[path = "gui/sign.rs"]
@@ -82,7 +84,11 @@ fn main() {
 
     let filter = std::env::args().nth(1).unwrap_or_default();
     let language = language();
-    let tests = TESTS.iter().chain(sign::TESTS).chain(pin::TESTS);
+    let tests = TESTS
+        .iter()
+        .chain(sign::TESTS)
+        .chain(browser::TESTS)
+        .chain(pin::TESTS);
     for (name, test) in tests.filter(|(name, _)| name.contains(&filter)) {
         test(&application);
         println!("test {name} [{language}] ... ok");
@@ -1228,7 +1234,11 @@ fn keyboard(application: &adw::Application) {
     }
     let window = open(application, 480, 720);
     // F10 opens the primary menu.
-    assert!(widget::<gtk::MenuButton>(&window, "menu button").is_primary());
+    let primary = all::<gtk::MenuButton>(&window)
+        .into_iter()
+        .filter(gtk::MenuButton::is_primary)
+        .count();
+    assert_eq!(primary, 1, "primary menu buttons");
 
     // Tab reaches each button.
     show(&window, &State::Card(normal()));

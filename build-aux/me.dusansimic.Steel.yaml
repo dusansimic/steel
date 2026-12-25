@@ -57,6 +57,8 @@ modules:
         tag: 2.4.1
         commit: 5a96d5b1c6a3658c581a793d01f6a00e1a44e360
 
+  - flatpak/srb-id-pkcs11.yaml
+
   - name: steel
     buildsystem: meson
     config-opts:

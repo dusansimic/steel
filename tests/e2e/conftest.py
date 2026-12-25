@@ -83,9 +83,10 @@ def card_service(output):
 
 
 class VirtualCard:
-    """`steel-vcard`: a card in the virtual reader, and the list of its commands."""
+    """`steel-vcard`: a card in the virtual reader, and the list of its commands.
+    With `authority`, the file gets the certificate that issued those of the card."""
 
-    def __init__(self, directory, scenario, document):
+    def __init__(self, directory, scenario, document, authority):
         self.log = directory / "vcard.log"
         self.process = subprocess.Popen(
             [
@@ -96,6 +97,7 @@ class VirtualCard:
                 document,
                 "--log",
                 str(self.log),
+                *(["--ca", str(authority)] if authority else []),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -129,8 +131,8 @@ def virtual_card(card_service, output):
     """Puts a new card into the virtual reader."""
     cards = []
 
-    def insert(scenario="normal", document="identity-card"):
-        card = VirtualCard(output, scenario, document)
+    def insert(scenario="normal", document="identity-card", authority=None):
+        card = VirtualCard(output, scenario, document, authority)
         cards.append(card)
         return card
 

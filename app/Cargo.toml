@@ -28,6 +28,8 @@ time.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
+# A test changes the user of one thread.
+rustix = { workspace = true, features = ["thread"] }
 steel-virtual-card.workspace = true
 tungstenite.workspace = true
 
