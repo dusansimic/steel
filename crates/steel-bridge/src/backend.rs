@@ -40,35 +40,27 @@ pub trait Backend: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Failed;
 
-/// What the user signs. It comes from the document that gets the signature.
-#[derive(Clone, PartialEq, Eq)]
+/// What Steel knows about the document. It comes from the bytes that the
+/// signature covers. [`SignRequest::xml`] has all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     /// The login to the portal.
     Login,
     /// A tax form. `name` is the exact text of the document and safe to show:
-    /// short, without control or direction characters.
+    /// short, and only letters, digits, spaces and simple punctuation.
     TaxForm { name: String },
-    /// Another document. `xml` is its canonical form, which is what the
-    /// signature covers. Control and direction characters show as character
-    /// references.
-    Unknown { xml: String },
-}
-
-/// The XML of an unknown document can contain personal data.
-impl fmt::Debug for Purpose {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Login => f.write_str("Login"),
-            Self::TaxForm { name } => f.debug_struct("TaxForm").field("name", name).finish(),
-            Self::Unknown { .. } => f.debug_struct("Unknown").finish_non_exhaustive(),
-        }
-    }
+    /// Another document. The user must read it.
+    Unknown,
 }
 
 /// One signature that the user must confirm.
 #[derive(Clone)]
 pub struct SignRequest {
     pub purpose: Purpose,
+    /// The canonical form of the document, which is what the signature covers.
+    /// Control and direction characters show as character references. It can
+    /// contain personal data.
+    pub xml: String,
     /// The web page that asks: one of the allowed origins.
     pub origin: String,
     /// The reader, as [`Backend::terminals`] named it.
@@ -81,7 +73,7 @@ pub struct SignRequest {
     pub digest: [u8; 32],
 }
 
-/// The certificate and the holder are personal data.
+/// The document, the certificate and the holder are personal data.
 impl fmt::Debug for SignRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SignRequest")
@@ -114,8 +106,8 @@ impl Reply {
     ///
     /// It is true as soon as [`Server::stop`](crate::Server::stop) starts, and
     /// before the bridge answers a new session. A closed connection shows
-    /// normally within 50 ms. A page that keeps the connection and reads no
-    /// replies shows after the write limit of 5 s.
+    /// normally within 50 ms. A page that keeps the connection and does not
+    /// read a reply loses it after 5 s.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst) || self.stopped.load(Ordering::SeqCst)

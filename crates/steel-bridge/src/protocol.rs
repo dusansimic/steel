@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
@@ -21,6 +21,9 @@ const PROVIDER_ID: i64 = 3;
 const PROVIDER_NAME: &str = "Ministarstvo unutrašnjih poslova CA";
 
 const MAX_OPERATION_CHARS: usize = 40;
+/// The limit of a session, an identifier and an alias. A reply that repeats one
+/// stays short.
+const MAX_ID_BYTES: usize = 64;
 
 /// What all connections share.
 pub(crate) struct Shared {
@@ -121,9 +124,12 @@ struct Request {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Input {
+    #[serde(deserialize_with = "short")]
     sb_session: Option<Field>,
     host: Option<Field>,
+    #[serde(deserialize_with = "short")]
     provider_id: Option<Field>,
+    #[serde(deserialize_with = "short")]
     terminal_id: Option<Field>,
     certificate: Option<CertificateInput>,
     xml: Option<Field>,
@@ -131,6 +137,7 @@ struct Input {
 
 #[derive(Deserialize)]
 struct CertificateInput {
+    #[serde(default, deserialize_with = "short")]
     alias: Option<Field>,
 }
 
@@ -149,6 +156,14 @@ impl Field {
             Self::Number(_) | Self::Other(_) => Err(Status::Malformed),
         }
     }
+}
+
+/// A long text is as wrong as a value of another type.
+fn short<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Field>, D::Error> {
+    Ok(Option::deserialize(deserializer)?.map(|field| match field {
+        Field::Text(text) if text.len() > MAX_ID_BYTES => Field::Other(IgnoredAny),
+        field => field,
+    }))
 }
 
 /// An identifier can be a number or a number as text.
@@ -466,7 +481,6 @@ impl<'a> Session<'a> {
             .ok_or(Status::UnavailableCertificate)?
             .into_text()?;
         let xml = input.xml.ok_or(Status::MissingField)?.into_text()?;
-        self.certificate_id = Some(alias.clone());
         self.start_signature(&alias, &xml)
             .map_err(|Failed| Status::Sign)
     }
@@ -475,7 +489,7 @@ impl<'a> Session<'a> {
         let shared = self.shared;
         let turn = Turn::take(&shared.signing).ok_or(Failed)?;
         let document = Xml::parse(&xml::decode_base64(xml)?)?;
-        let purpose = document.purpose()?;
+        let (purpose, shown) = document.describe()?;
 
         let terminals = match self.chosen_terminal() {
             Some(terminal) => vec![terminal.clone()],
@@ -489,12 +503,15 @@ impl<'a> Session<'a> {
                 Some((terminal, found))
             })
             .ok_or(Failed)?;
+        // Only now the alias is one that Steel made.
+        self.certificate_id = Some(certificate.alias);
         let draft = document.prepare(&certificate.der)?;
 
         let (sender, answer) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let request = SignRequest {
             purpose,
+            xml: shown,
             origin: self.origin.clone(),
             terminal,
             certificate: certificate.der,
@@ -634,9 +651,8 @@ mod tests {
     #[test]
     fn a_request_has_no_text_for_debugging() {
         let request = SignRequest {
-            purpose: Purpose::Unknown {
-                xml: "<jmbg/>".into(),
-            },
+            purpose: Purpose::Unknown,
+            xml: "<jmbg/>".into(),
             origin: "o".into(),
             terminal: "t".into(),
             certificate: vec![1],

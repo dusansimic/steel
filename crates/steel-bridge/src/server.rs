@@ -229,18 +229,28 @@ fn is_timeout(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
 
-/// The TCP stream with a limit on the time of the whole handshake. A client
-/// that sends byte by byte cannot extend it.
+/// The TCP stream with limits on time. The handshake has one deadline, and each
+/// reply has one for all its system calls. A client that sends or reads byte by
+/// byte cannot extend them.
 struct Wire<'a> {
     stream: TcpStream,
-    /// `None` after the handshake.
-    deadline: Option<Instant>,
+    /// The limit of the whole handshake. `None` after it.
+    handshake: Option<Instant>,
+    /// The limit of all that is written now.
+    write_by: Instant,
     stop: &'a AtomicBool,
+}
+
+impl Wire<'_> {
+    /// Gives the next reply its time.
+    fn limit_writes(&mut self) {
+        self.write_by = Instant::now() + WRITE_TIMEOUT;
+    }
 }
 
 impl Read for Wire<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let Some(deadline) = self.deadline else {
+        let Some(deadline) = self.handshake else {
             return self.stream.read(buffer);
         };
         loop {
@@ -257,7 +267,19 @@ impl Read for Wire<'_> {
 
 impl Write for Wire<'_> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.stream.write(buffer)
+        // The socket returns after one tick, so both limits are seen.
+        while Instant::now() < self.write_by {
+            match self.stream.write(buffer) {
+                Err(error) if is_timeout(&error) => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                }
+                result => return result,
+            }
+        }
+        // Not a timeout for the caller: the connection must end.
+        Err(ErrorKind::ConnectionAborted.into())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -270,10 +292,12 @@ impl Write for Wire<'_> {
 fn handshake(stream: TcpStream, context: &Context) -> Option<(WebSocket<Wire<'_>>, &'static str)> {
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(TICK)).ok()?;
-    stream.set_write_timeout(Some(WRITE_TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(TICK)).ok()?;
+    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     let wire = Wire {
         stream,
-        deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
+        handshake: Some(deadline),
+        write_by: deadline,
         stop: &context.shared.stop,
     };
     let config = WebSocketConfig::default()
@@ -293,7 +317,7 @@ fn handshake(stream: TcpStream, context: &Context) -> Option<(WebSocket<Wire<'_>
         Err(refusal)
     };
     let mut socket = tungstenite::accept_hdr_with_config(wire, check, Some(config)).ok()?;
-    socket.get_mut().deadline = None;
+    socket.get_mut().handshake = None;
     Some((socket, origin?))
 }
 
@@ -302,19 +326,21 @@ fn connection(stream: TcpStream, context: &Context) {
         return;
     };
     let mut session = Session::new(&context.shared, origin.to_owned());
-    if socket.send(Message::text(protocol::greeting())).is_err() {
+    if !send(&mut socket, protocol::greeting()) {
         return;
     }
     while !context.shared.stop.load(Ordering::SeqCst) {
         if let Some(reply) = session.poll()
-            && socket.send(Message::text(reply)).is_err()
+            && !send(&mut socket, reply)
         {
             return;
         }
+        // A read can write too: the answer to a ping.
+        socket.get_mut().limit_writes();
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if let Some(reply) = session.handle(&text)
-                    && socket.send(Message::text(reply)).is_err()
+                    && !send(&mut socket, reply)
                 {
                     return;
                 }
@@ -327,7 +353,68 @@ fn connection(stream: TcpStream, context: &Context) {
     }
     // Ends the dialog before the page sees the end.
     drop(session);
+    socket.get_mut().limit_writes();
     // The other side can be gone already.
     let _ = socket.close(None);
     let _ = socket.flush();
+}
+
+/// Writes one reply, all of it before one deadline.
+fn send(socket: &mut WebSocket<Wire<'_>>, reply: String) -> bool {
+    socket.get_mut().limit_writes();
+    socket.send(Message::text(reply)).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wire to a client that reads slowly or not at all.
+    fn wire(stop: &AtomicBool) -> (Wire<'_>, TcpStream) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_write_timeout(Some(TICK)).unwrap();
+        let write_by = Instant::now() + Duration::from_millis(500);
+        let wire = Wire {
+            stream,
+            handshake: None,
+            write_by,
+            stop,
+        };
+        (wire, client)
+    }
+
+    /// Larger than the buffers of the system, and too slow for the client.
+    const REPLY: usize = 64 << 20;
+
+    #[test]
+    fn a_slow_reader_does_not_extend_the_time_of_a_reply() {
+        let stop = AtomicBool::new(false);
+        let (mut wire, mut client) = wire(&stop);
+        let done = AtomicBool::new(false);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut buffer = vec![0; 64 * 1024];
+                while !done.load(Ordering::SeqCst) && client.read(&mut buffer).is_ok() {
+                    thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let started = Instant::now();
+            let result = wire.write_all(&vec![0; REPLY]);
+            done.store(true, Ordering::SeqCst);
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::ConnectionAborted);
+            assert!(started.elapsed() < Duration::from_secs(3));
+        });
+    }
+
+    #[test]
+    fn a_stop_ends_a_write_that_waits() {
+        let stop = AtomicBool::new(true);
+        let (mut wire, _client) = wire(&stop);
+        wire.write_by = Instant::now() + Duration::from_secs(60);
+        let started = Instant::now();
+        assert!(wire.write_all(&vec![0; REPLY]).is_err());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
 }

@@ -28,6 +28,8 @@ const MAX_TIMESTAMP_CHARS: usize = 40;
 /// The namespace of the Tax Administration. The root of a login or of a tax
 /// form has this one or none.
 const PORTAL_NAMESPACE: &str = "http://pid.purs.gov.rs";
+/// XML Schema uses this one for hints to a validator.
+const XSI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 const NAMESPACE: &str = "http://www.w3.org/2000/09/xmldsig#";
 const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
@@ -85,17 +87,17 @@ impl Xml {
         Ok(Self(document))
     }
 
-    /// A login or a tax form only for the exact structure. Each other
-    /// document is unknown, and the user sees its XML.
-    pub(crate) fn purpose(&self) -> Result<Purpose, Failed> {
+    /// The purpose of the document, and the XML that the dialog can show. Both
+    /// come from the bytes that the signature covers.
+    pub(crate) fn describe(&self) -> Result<(Purpose, String), Failed> {
         let root = self.0.get_root_element().ok_or(Failed)?;
-        recognize(&root).map_or_else(|| self.unknown(), Ok)
-    }
-
-    fn unknown(&self) -> Result<Purpose, Failed> {
-        Ok(Purpose::Unknown {
-            xml: visible(&self.canonical()?),
-        })
+        let canonical = self.canonical()?;
+        let purpose = if is_login(&canonical) {
+            Purpose::Login
+        } else {
+            tax_form_name(&root).map_or(Purpose::Unknown, |name| Purpose::TaxForm { name })
+        };
+        Ok((purpose, visible(&canonical)))
     }
 
     /// The canonical form of the whole document.
@@ -189,30 +191,52 @@ fn c14n() -> CanonicalizationOptions {
     }
 }
 
-/// The structure of a login and of a tax form. No public document gives it in
-/// full. The names and their places are those that epoxy reads.
-fn recognize(root: &Node) -> Option<Purpose> {
+/// The canonical form of a login is one pattern: the root, with no namespace or
+/// with a prefix for the portal namespace, one `timestamp` and white space.
+/// Each other byte that the signature would cover makes the document no login.
+/// No public document shows a login in full. The names are those that epoxy
+/// reads.
+fn is_login(canonical: &str) -> bool {
+    let parts = || {
+        let (start, rest) = canonical.strip_prefix('<')?.split_once('>')?;
+        let name = start.split(' ').next()?;
+        let expected = match name.strip_suffix(":envelopaEPrijave") {
+            Some(prefix) => format!("{name} xmlns:{prefix}=\"{PORTAL_NAMESPACE}\""),
+            None => "envelopaEPrijave".to_owned(),
+        };
+        let rest = rest
+            .trim_start_matches(is_space)
+            .strip_prefix("<timestamp>")?;
+        let (time, rest) = rest.split_once("</timestamp>")?;
+        let end = rest.trim_start_matches(is_space).strip_prefix("</")?;
+        Some(start == expected && end.strip_suffix('>') == Some(name) && is_timestamp(time))
+    };
+    parts() == Some(true)
+}
+
+/// The name of a tax form with the exact header. The content of a form is free.
+fn tax_form_name(root: &Node) -> Option<String> {
     let namespace = root.get_namespace().map(|namespace| namespace.get_href());
     if root.get_name() != "envelopaEPrijave"
         || namespace.is_some_and(|uri| !uri.is_empty() && uri != PORTAL_NAMESPACE)
+        || !has_normal_declarations(root)
+        // The signature also covers an instruction outside of the root.
+        || has_instruction(root.get_prev_sibling(), Node::get_prev_sibling)
+        || has_instruction(root.get_next_sibling(), Node::get_next_sibling)
     {
         return None;
     }
     let children = elements(root)?;
-    if let [timestamp] = children.as_slice()
-        && is_plain(timestamp, "timestamp")
-    {
-        // The signature also covers an instruction outside of the root.
-        let login = root.get_attributes().is_empty()
-            && !has_instruction(root.get_prev_sibling(), Node::get_prev_sibling)
-            && !has_instruction(root.get_next_sibling(), Node::get_next_sibling)
-            && is_timestamp(&text_only(timestamp)?);
-        return login.then_some(Purpose::Login);
-    }
-    // The content of a form is free. Its header and its name are not.
-    let header = only(&children, "deklaracijaZaglavlje")?;
-    let path = only(&elements(header)?, "xmlPath").and_then(text_only)?;
-    form_name(&path).map(|name| Purpose::TaxForm { name })
+    let header = elements(only(&children, "deklaracijaZaglavlje")?)?;
+    form_name(&text_only(only(&header, "xmlPath")?)?)
+}
+
+/// A declaration is signed too, and its address can be any text.
+fn has_normal_declarations(node: &Node) -> bool {
+    node.get_namespace_declarations().iter().all(|namespace| {
+        let uri = namespace.get_href();
+        uri.is_empty() || uri == PORTAL_NAMESPACE || uri == XSI_NAMESPACE
+    })
 }
 
 fn has_instruction(first: Option<Node>, next: fn(&Node) -> Option<Node>) -> bool {
@@ -246,33 +270,56 @@ fn text_only(node: &Node) -> Option<String> {
     (text && node.get_attributes().is_empty()).then(|| node.get_content())
 }
 
-/// An element with this name and without a namespace.
-fn is_plain(node: &Node, name: &str) -> bool {
-    node.get_name() == name
-        && node
-            .get_namespace()
-            .is_none_or(|namespace| namespace.get_href().is_empty())
-}
-
-/// The one element with this local name. A second one in any namespace makes
-/// the document ambiguous.
+/// The one element with this local name, without a namespace and without an
+/// unexpected declaration. A second one in any namespace makes the document
+/// ambiguous.
 fn only<'a>(elements: &'a [Node], name: &str) -> Option<&'a Node> {
     let mut named = elements.iter().filter(|element| element.get_name() == name);
     let first = named.next()?;
-    (named.next().is_none() && is_plain(first, name)).then_some(first)
+    let plain = first
+        .get_namespace()
+        .is_none_or(|namespace| namespace.get_href().is_empty());
+    (named.next().is_none() && plain && has_normal_declarations(first)).then_some(first)
 }
 
 fn is_space(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\r' | '\n')
 }
 
-/// A number or a date with a time, and no words.
+/// Digits, or an ISO 8601 date with time.
 fn is_timestamp(text: &str) -> bool {
-    let text = text.trim_matches(is_space);
-    text.len() <= MAX_TIMESTAMP_CHARS
-        && text
-            .chars()
-            .all(|c| c.is_ascii_digit() || " -:.+TZ".contains(c))
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    if text.len() > MAX_TIMESTAMP_CHARS {
+        return false;
+    }
+    if digits(text) {
+        return true;
+    }
+    let Some((date_time, mut zone)) = text.split_at_checked(19) else {
+        return false;
+    };
+    if let Some(fraction) = zone.strip_prefix('.') {
+        zone = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+        if zone.len() == fraction.len() {
+            return false;
+        }
+    }
+    let offset = zone
+        .strip_prefix(['+', '-'])
+        .is_some_and(|offset| has_shape(offset, "00:00") || has_shape(offset, "0000"));
+    has_shape(date_time, "0000-00-00T00:00:00") && (zone.is_empty() || zone == "Z" || offset)
+}
+
+/// Each `0` of the shape is one digit, each other character is itself.
+fn has_shape(text: &str, shape: &str) -> bool {
+    text.len() == shape.len()
+        && text.bytes().zip(shape.bytes()).all(|(byte, expected)| {
+            if expected == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == expected
+            }
+        })
 }
 
 fn child(parent: &mut Node, name: &str) -> Result<Node, Failed> {
@@ -308,12 +355,19 @@ fn is_deceptive(character: char) -> bool {
         )
 }
 
-/// The name, when the dialog can show it as it is.
+/// The name, when the user can see all of it. A list of the permitted
+/// characters, because many others show as blank.
 fn form_name(text: &str) -> Option<String> {
+    // Latin with the Serbian letters, and Cyrillic.
+    let word = |c: char| {
+        c.is_ascii_digit()
+            || c.is_alphabetic()
+                && matches!(c, 'A'..='Z' | 'a'..='z' | '\u{C0}'..='\u{24F}' | '\u{400}'..='\u{4FF}')
+    };
     let name = text.trim_matches(is_space);
-    let shown = !name.is_empty()
-        && name.chars().count() <= MAX_FORM_NAME_CHARS
-        && !name.chars().any(is_deceptive);
+    let shown = name.chars().count() <= MAX_FORM_NAME_CHARS
+        && name.chars().any(word)
+        && name.chars().all(|c| word(c) || " -_./:()".contains(c));
     shown.then(|| name.to_owned())
 }
 
@@ -378,7 +432,11 @@ mod tests {
     }
 
     fn purpose(xml: &str) -> Result<Purpose, Failed> {
-        Xml::parse(xml.as_bytes())?.purpose()
+        Ok(Xml::parse(xml.as_bytes())?.describe()?.0)
+    }
+
+    fn shown(xml: &str) -> String {
+        Xml::parse(xml.as_bytes()).unwrap().describe().unwrap().1
     }
 
     fn tax_form(name: &str) -> Purpose {
@@ -386,7 +444,7 @@ mod tests {
     }
 
     fn is_unknown(xml: &str) -> bool {
-        matches!(purpose(xml), Ok(Purpose::Unknown { .. }))
+        purpose(xml) == Ok(Purpose::Unknown)
     }
 
     fn envelope(content: &str) -> String {
@@ -403,7 +461,7 @@ mod tests {
     fn a_login_has_only_a_timestamp() {
         for xml in [
             envelope("<timestamp>1798196400</timestamp>"),
-            envelope(" <!-- c -->\r\n\t<timestamp> 2026-12-25T10:00:00.5+01:00 </timestamp>\n"),
+            envelope(" <!-- c -->\r\n\t<timestamp><!-- c -->1</timestamp>\n"),
             r#"<?xml version="1.0"?><!-- c --><p:envelopaEPrijave
                xmlns:p="http://pid.purs.gov.rs"><timestamp>1</timestamp></p:envelopaEPrijave>"#
                 .to_owned(),
@@ -425,6 +483,8 @@ mod tests {
             "<timestamp><amount>1</amount></timestamp>",
             "<timestamp note='x'>1</timestamp>",
             "<timestamp xmlns='urn:a'>1</timestamp>",
+            "<timestamp xmlns:note='urn:accept:contract'>1</timestamp>",
+            "<timestamp xmlns:p='http://pid.purs.gov.rs'>1</timestamp><a/>",
             "<timestamp>11111111111111111111111111111111111111111</timestamp>",
             "<other>1</other>",
             "",
@@ -433,6 +493,8 @@ mod tests {
         }
         for xml in [
             format!("<envelopaEPrijave note='x'>{time}</envelopaEPrijave>"),
+            format!("<envelopaEPrijave xmlns:note='urn:accept:contract'>{time}</envelopaEPrijave>"),
+            format!("<envelopaEPrijave xmlns='http://pid.purs.gov.rs'>{time}</envelopaEPrijave>"),
             format!("<envelopaEPrijave xmlns='urn:a'>{time}</envelopaEPrijave>"),
             format!("<p:envelopaEPrijave xmlns:p='urn:a'>{time}</p:envelopaEPrijave>"),
             format!("<other>{time}</other>"),
@@ -445,11 +507,43 @@ mod tests {
     }
 
     #[test]
+    fn a_timestamp_is_digits_or_a_date_with_time() {
+        let login = |time: &str| envelope(&format!("<timestamp>{time}</timestamp>"));
+        for time in [
+            "1798196400",
+            "2026-12-25T10:00:00",
+            "2026-12-25T10:00:00Z",
+            "2026-12-25T10:00:00.123+01:00",
+            "2026-12-25T10:00:00-0100",
+        ] {
+            assert_eq!(purpose(&login(time)), Ok(Purpose::Login), "{time}");
+        }
+        for time in [
+            "",
+            "ZZ++",
+            " 1",
+            "-1",
+            "1.5",
+            "2026-12-25",
+            "2026-12-25 10:00:00",
+            "2026-12-25T10:00",
+            "2026-12-25T10:00:00.",
+            "2026-12-25T10:00:00+1",
+            "2026-12-25T10:00:00ZZ",
+            "2026-12-25T10:00:0ћ",
+        ] {
+            assert!(is_unknown(&login(time)), "{time:?}");
+        }
+        assert!(is_unknown(&envelope("<timestamp/>")));
+    }
+
+    #[test]
     fn a_tax_form_has_its_path_as_the_name() {
         for xml in [
             form("<xmlPath>PP-OPO</xmlPath>"),
             form("\n <period>1</period>\n <xmlPath>\n  <![CDATA[PP-OPO]]>\n </xmlPath>\n"),
-            r#"<ns1:envelopaEPrijave xmlns:ns1="http://pid.purs.gov.rs" version="1">
+            r#"<ns1:envelopaEPrijave xmlns:ns1="http://pid.purs.gov.rs" version="1"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                <timestamp>1</timestamp>
                <deklaracijaZaglavlje><xmlPath>PP-OPO</xmlPath></deklaracijaZaglavlje>
                <ns1:body note="x"><xmlPath>not the name</xmlPath>free text</ns1:body>
@@ -490,14 +584,47 @@ mod tests {
         assert!(is_unknown(&format!("<other>{header}</other>")));
     }
 
-    /// A name that the dialog would have to change is not a name.
+    #[test]
+    fn a_tax_form_with_more_around_its_name_is_unknown() {
+        let header = "<deklaracijaZaglavlje><xmlPath>A</xmlPath></deklaracijaZaglavlje>";
+        let note = "xmlns:note='urn:accept:contract'";
+        for xml in [
+            format!("<?accept contract?>{}", envelope(header)),
+            format!("{}<?accept contract?>", envelope(header)),
+            format!("<envelopaEPrijave {note}>{header}</envelopaEPrijave>"),
+            envelope(&format!(
+                "<deklaracijaZaglavlje {note}><xmlPath>A</xmlPath></deklaracijaZaglavlje>"
+            )),
+            form(&format!("<xmlPath {note}>A</xmlPath>")),
+        ] {
+            assert!(is_unknown(&xml), "{xml}");
+        }
+    }
+
+    /// A name that the user cannot see in full is not a name.
     #[test]
     fn a_form_name_cannot_deceive() {
-        for name in ["PP\u{202E}OPO", "PP\u{200B}OPO", "PP\nOPO", "PP&#13;OPO"] {
+        for name in [
+            "PP\u{202E}OPO",
+            "PP\u{200B}OPO",
+            "PP\nOPO",
+            "PP&#13;OPO",
+            "\u{2800}",
+            "PP\u{2800}OPO",
+            "\u{3164}",
+            "\u{115F}",
+            "PP\u{A0}OPO",
+            "-./()",
+            "PP!",
+        ] {
             assert!(
                 is_unknown(&form(&format!("<xmlPath>{name}</xmlPath>"))),
                 "{name:?}"
             );
+        }
+        for name in ["ППДГ-3Р", "ПП ОПО", "Šđčćž/ĐŽ (a_b.c):2", "7"] {
+            let xml = form(&format!("<xmlPath>{name}</xmlPath>"));
+            assert_eq!(purpose(&xml), Ok(tax_form(name)));
         }
         let longest = "Ж".repeat(MAX_FORM_NAME_CHARS);
         let xml = form(&format!("<xmlPath>{longest}</xmlPath>"));
@@ -507,9 +634,8 @@ mod tests {
 
     #[test]
     fn an_unknown_document_shows_what_is_signed() {
-        let shown = purpose("<a b='2' a='1'><!-- hidden -->x&#x202E;y\n\t&#13;</a>");
-        let xml = "<a a=\"1\" b=\"2\">x&#x202E;y\n\t&#xD;</a>".to_owned();
-        assert_eq!(shown, Ok(Purpose::Unknown { xml }));
+        let xml = shown("<a b='2' a='1'><!-- hidden -->x&#x202E;y\n\t&#13;</a>");
+        assert_eq!(xml, "<a a=\"1\" b=\"2\">x&#x202E;y\n\t&#xD;</a>");
     }
 
     #[test]
@@ -542,10 +668,7 @@ mod tests {
         let utf7 = b"<?xml version=\"1.0\" encoding=\"UTF-7\"?>+ADw-!DOCTYPE a+AD4-<a/>";
         assert!(Xml::parse(utf7).is_err());
         let latin = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>ć</a>";
-        let Ok(Purpose::Unknown { xml }) = purpose(latin) else {
-            panic!("the document parses");
-        };
-        assert_eq!(xml, "<a>ć</a>");
+        assert_eq!(shown(latin), "<a>ć</a>");
     }
 
     #[test]
@@ -562,7 +685,7 @@ mod tests {
         fn never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
             let _ = decode_base64(&String::from_utf8_lossy(&bytes));
             if let Ok(xml) = Xml::parse(&bytes) {
-                let _ = xml.purpose();
+                let _ = xml.describe();
                 let _ = xml.prepare(&bytes);
             }
         }
@@ -582,7 +705,7 @@ mod tests {
         ) {
             let text = parts.concat();
             if let Ok(xml) = Xml::parse(text.as_bytes()) {
-                let _ = xml.purpose();
+                let _ = xml.describe();
             }
             assert_digests_survive_serialization(text.as_bytes());
         }

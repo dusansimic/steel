@@ -64,6 +64,7 @@ fn login_conversation() {
     page.send(&sign_xml(&alias, "", LOGIN).to_string());
     let request = bridge.confirm();
     assert_eq!(request.purpose, Purpose::Login);
+    assert_eq!(request.xml, LOGIN);
     assert_eq!(request.origin, ORIGIN);
     assert_eq!(request.terminal, READER);
     assert!(request.holder == "Милица Петровић");
@@ -98,6 +99,7 @@ fn each_tax_form_signature_has_its_own_dialog() {
         let request = bridge.confirm();
         let name = "PP-OPO".to_owned();
         assert_eq!(request.purpose, Purpose::TaxForm { name });
+        assert_eq!(request.xml, TAX_FORM);
         signed_document(&page.receive());
     }
     bridge.assert_quiet();
@@ -161,6 +163,18 @@ fn error_codes() {
         ("GET_TERMINALS", json!({"providerId": "x"}), 1001),
         ("GET_CERTIFICATES", json!({}), 1002),
         ("GET_CERTIFICATES", json!({"terminalId": -1}), 1005),
+        // Long texts.
+        ("GET_TERMINALS", json!({"providerId": "0".repeat(65)}), 1001),
+        (
+            "GET_CERTIFICATES",
+            json!({"terminalId": "0".repeat(65)}),
+            1001,
+        ),
+        (
+            "GET_SIGNED_XML",
+            json!({"certificate": {"alias": "a".repeat(65)}, "xml": "PGEvPg"}),
+            1001,
+        ),
         // The page did not ask for the readers yet.
         ("GET_CERTIFICATES", json!({"terminalId": 0}), 1400),
         ("GET_SIGNED_XML", json!({"xml": "PGEvPg"}), 1006),
@@ -376,6 +390,46 @@ fn a_new_session_closes_the_dialog() {
     page.send(&sign_xml(&alias, "", TAX_FORM).to_string());
     bridge.confirm();
     signed_document(&page.receive());
+}
+
+/// The reply to `GET_INFO` repeats the alias, so a long or unknown one must not
+/// reach it. A large reply that the page does not read would hold the thread.
+#[test]
+fn a_page_that_does_not_read_cannot_keep_the_dialog() {
+    let bridge = Bridge::start();
+    let mut page = bridge.connect();
+    let alias = page.choose_certificate();
+    page.send(&sign_xml(&alias, "", LOGIN).to_string());
+    let (_, reply) = bridge.sign_request();
+
+    // The page reads nothing until the dialog is closed.
+    let long = "a".repeat(12 << 20);
+    let mut info = get_info();
+    info["input"]["sbSession"] = "00000000-0000-4000-8000-000000000001".into();
+    let started = std::time::Instant::now();
+    page.send(&sign_xml(&long, "", LOGIN).to_string());
+    page.send(&get_info().to_string());
+    page.send(&info.to_string());
+    assert!(matches!(bridge.event(), Event::Cancelled));
+    assert!(reply.is_cancelled());
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+
+    assert_eq!(page.receive(), error("GET_SIGNED_XML", 1001));
+    let same = page.receive();
+    assert!(same.contains(&alias) && same.len() < 200, "{same}");
+}
+
+#[test]
+fn only_a_known_alias_is_remembered() {
+    let bridge = Bridge::start();
+    let mut page = bridge.connect();
+    page.choose_certificate();
+    assert_eq!(
+        page.ask(&sign_xml("unknown", "", LOGIN)),
+        error("GET_SIGNED_XML", 1500)
+    );
+    let info = page.ask(&get_info());
+    assert!(!info.contains("certificateId"), "{info}");
 }
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());

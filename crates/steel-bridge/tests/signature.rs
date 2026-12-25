@@ -141,11 +141,11 @@ const DIFFICULT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\
 <?after?><!-- after -->\r\n";
 
 #[test]
-fn xmlsec_accepts_a_tax_form_with_difficult_content() {
-    let directory = directory("tax-form");
+fn xmlsec_accepts_a_document_with_difficult_content() {
+    let directory = directory("difficult");
     let (document, certificate, purpose) = sign(DIFFICULT);
-    let name = "ППДГ-3Р".to_owned();
-    assert_eq!(purpose, Purpose::TaxForm { name });
+    // The instructions and declarations make it no tax form.
+    assert_eq!(purpose, Purpose::Unknown);
     assert!(verifies(&directory, &document, &certificate));
     for (from, to) in [
         ("Жарко", "Жарка"),
