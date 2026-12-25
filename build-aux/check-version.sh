@@ -7,8 +7,12 @@ cd "$(dirname "$0")/.."
 cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 meson=$(sed -n "s/^  version: '\(.*\)',$/\1/p" meson.build)
 # The first release in the list is the newest one.
-metainfo=$(sed -n '/<release version="/{s/.*<release version="\([^"]*\)".*/\1/p;q}' \
-    data/me.dusansimic.Steel.metainfo.xml.in)
+metainfo=$(python3 -c '
+import sys
+from xml.etree import ElementTree
+
+print(ElementTree.parse(sys.argv[1]).find("releases/release").get("version"))
+' data/me.dusansimic.Steel.metainfo.xml.in)
 
 fail() {
     echo "check-version.sh: $1" >&2

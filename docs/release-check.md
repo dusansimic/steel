@@ -50,9 +50,17 @@ SmartBox must not run.
 Start with 3 attempts.
 
 - [ ] Cancel the PIN dialog. The card still has 3 attempts.
+- [ ] Type 3 digits, and then letters. "Sign" stays off, and the card still has
+      3 attempts.
 - [ ] Type a wrong PIN **one time**. The page shows an error, and the card has
       2 attempts.
 - [ ] Type the correct PIN. The card has 3 attempts again.
+- [ ] After this signature, another program must ask for the PIN: start the
+      eUprava login in the browser. It asks for the PIN.
+
+Never use a second wrong PIN on a real card. The warning before the last attempt
+is only tested with the virtual card: the scenario `test_e6_last_attempt` in the
+`e2e` job of the release must be green.
 
 ## Removal
 

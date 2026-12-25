@@ -10,6 +10,7 @@ import hashlib
 import http.client
 import re
 import ssl
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -21,6 +22,7 @@ KNOWN = Path(__file__).resolve().parents[2] / "docs" / "smartbox-page.sha256"
 SCRIPT = re.compile(rb"<script\b[^>]*>.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 # The portal makes a new key for each request.
 LOGIN_KEY = re.compile(rb"loginKey=[A-Za-z0-9_-]*")
+LOGIN_PAGE = re.compile(rb"loginKey|smartbox", re.IGNORECASE)
 
 
 def digest(page):
@@ -50,6 +52,10 @@ def main():
         # The portal can be down, or closed to GitHub. That is not a change.
         warn(f"the ePorezi portal does not answer: {error}")
         return
+
+    if not LOGIN_PAGE.search(page):
+        # For example a maintenance page. If it stays, a person must look.
+        sys.exit("The portal answers with another page than the login page.")
 
     known = KNOWN.read_text().strip()
     found = digest(page)

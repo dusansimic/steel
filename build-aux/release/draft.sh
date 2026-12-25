@@ -6,6 +6,12 @@
 set -euo pipefail
 
 tag=$1
+# The bundles are from this commit. Somebody can move the tag while CI runs.
+commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+if [[ $commit != "$(git rev-parse HEAD)" ]]; then
+    echo "draft.sh: the tag $tag moved to $commit" >&2
+    exit 1
+fi
 cd "$2"
 # A release has both processor types, or it does not exist.
 bundles=(steel-x86_64.flatpak steel-aarch64.flatpak)
