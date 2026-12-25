@@ -289,9 +289,11 @@ template $SteelCardPage: Adw.Bin {
 
               $SteelCardPicture picture {}
 
-              Box export_buttons {
-                halign: center;
-                spacing: 12;
+              // The buttons go on two lines when the window is narrow.
+              Adw.WrapBox export_buttons {
+                align: 0.5;
+                child-spacing: 12;
+                line-spacing: 12;
                 visible: false;
 
                 Button {

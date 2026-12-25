@@ -50,7 +50,7 @@ mod imp {
         #[template_child]
         pub picture: TemplateChild<CardPicture>,
         #[template_child]
-        pub export_buttons: TemplateChild<gtk::Box>,
+        pub export_buttons: TemplateChild<adw::WrapBox>,
         #[template_child]
         pub person_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]

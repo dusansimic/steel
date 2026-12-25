@@ -2,9 +2,10 @@
 //! pages from the same code.
 
 use std::cell::RefCell;
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use gettextrs::gettext;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib, pango};
+use rustix::fs::{MemfdFlags, memfd_create};
 use steel_card::Identity;
 
 use crate::photo::Portrait;
@@ -124,28 +126,23 @@ impl Sheet {
     }
 
     /// Writes the PDF file. On an error, `destination` is as it was before.
+    ///
+    /// Do not call it in a future: see `render` in `export.rs`.
     pub fn save(&self, destination: &Path) -> io::Result<()> {
         write_file(destination, &self.render()?)
     }
 
-    /// The PDF. GTK writes it only to a file, so it goes through a directory
-    /// that no other user can read.
-    fn render(&self) -> io::Result<Vec<u8>> {
-        let directory = temporary_name(&glib::user_runtime_dir(), "steel-print");
-        DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(&directory)?;
-        let file = directory.join("card.pdf");
+    /// The PDF. GTK writes it only to a file: a file in memory, which has no
+    /// name and goes away with the process, also after a crash.
+    pub(crate) fn render(&self) -> io::Result<Vec<u8>> {
+        let mut file = File::from(memfd_create("steel-pdf", MemfdFlags::CLOEXEC)?);
         let operation = self.operation();
-        operation.set_export_filename(&file);
-        let result = operation
+        operation.set_export_filename(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        operation
             .run(gtk::PrintOperationAction::Export, gtk::Window::NONE)
-            .map_err(io::Error::other)
-            .and_then(|_| fs::read(&file));
-        let removed = fs::remove_dir_all(&directory);
-        let pdf = result?;
-        removed?;
+            .map_err(io::Error::other)?;
+        let mut pdf = Vec::new();
+        file.read_to_end(&mut pdf)?;
         // GTK does not report a write error. A complete file has this end.
         if !pdf.trim_ascii_end().ends_with(b"%%EOF") {
             return Err(io::Error::other("the PDF is not complete"));
@@ -542,30 +539,38 @@ fn file_name_part(text: &str) -> String {
     joined[..end].trim_start_matches('.').trim().to_owned()
 }
 
-/// A name in `directory` that this process did not use before.
-fn temporary_name(directory: &Path, prefix: &str) -> PathBuf {
+/// A new, empty file in `directory` that only the user can read.
+fn staging_file(directory: &Path) -> io::Result<(File, PathBuf)> {
     static NUMBER: AtomicU32 = AtomicU32::new(0);
-    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    directory.join(format!("{prefix}-{}-{number}", std::process::id()))
+    loop {
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(".steel-{}-{number}", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => return Ok((file, path)),
+            // A file that an old process with the same number left.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Replaces `destination` in one step, so that an error leaves no part of a
 /// file. Only the user can read the new file: it has personal data.
-fn write_file(destination: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write_file(destination: &Path, content: &[u8]) -> io::Result<()> {
     let directory = destination.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let temporary = temporary_name(directory, ".steel");
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)?;
+    let (mut file, staging) = staging_file(directory)?;
     let result = file
         .write_all(content)
         .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&temporary, destination));
+        .and_then(|()| fs::rename(&staging, destination));
     if result.is_err() {
         // The first error is the one to report.
-        let _ = fs::remove_file(&temporary);
+        let _ = fs::remove_file(&staging);
     }
     result
 }
@@ -599,6 +604,25 @@ mod tests {
         write_file(&file, b"new").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert_eq!(names(&directory), ["a.pdf"]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_left_file_does_not_stop_a_save() {
+        let directory = directory("left");
+        // The names that the next saves of this process would use.
+        let left: Vec<String> = (0..20)
+            .map(|number| format!(".steel-{}-{number}", std::process::id()))
+            .collect();
+        for name in &left {
+            fs::write(directory.join(name), b"left").unwrap();
+        }
+        write_file(&directory.join("a.pdf"), b"new").unwrap();
+        assert_eq!(fs::read(directory.join("a.pdf")).unwrap(), b"new");
+        assert_eq!(names(&directory).len(), left.len() + 1);
+        for name in &left {
+            assert_eq!(fs::read(directory.join(name)).unwrap(), b"left");
+        }
         fs::remove_dir_all(directory).unwrap();
     }
 

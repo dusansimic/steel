@@ -48,9 +48,10 @@ gives the light or dark style and the accent colour.
 of the crate compiles them into a resource in the program, so `cargo build` and
 Meson do the same.
 
-`sheet.rs` draws the page for the printer and for the PDF file. GTK does not
-report a write error of the PDF export. Thus the file goes to a private
-directory first, and Steel copies it to the place that the user selected.
+`sheet.rs` draws the page for the printer and for the PDF file. GTK runs the
+main loop while it makes a PDF, so do not call it in a future. GTK also does not
+report a write error. Thus the PDF goes to a file in memory first, and Steel
+writes it to the place that the user selected.
 
 One worker thread owns the card (`worker.rs`). It sends one `State` for each
 change, and the window shows only what the last state contains.

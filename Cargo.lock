@@ -1591,6 +1591,7 @@ dependencies = [
  "libadwaita",
  "pangocairo",
  "pcsc",
+ "rustix",
  "steel-card",
  "steel-virtual-card",
  "time",

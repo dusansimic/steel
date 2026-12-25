@@ -1,25 +1,34 @@
 //! The actions "Save PDF" and "Print" of the window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gettextrs::gettext;
 use gtk::{gio, glib};
 
-use crate::sheet::Sheet;
+use crate::sheet::{Sheet, write_file};
 use crate::{State, Window};
 
-#[derive(Debug)]
+/// One export runs at a time: a save from the dialog to the end of the write,
+/// or a print until GTK is done with it.
+#[derive(Debug, Default)]
 pub struct Export {
+    shared: Rc<Shared>,
+}
+
+#[derive(Debug)]
+struct Shared {
     /// What the actions use. `None` when there is no complete card data.
-    sheet: Rc<RefCell<Option<Sheet>>>,
+    sheet: RefCell<Option<Sheet>>,
+    running: Cell<bool>,
     save: gio::SimpleAction,
     print: gio::SimpleAction,
 }
 
-impl Default for Export {
+impl Default for Shared {
     fn default() -> Self {
         let action = |name| {
             let action = gio::SimpleAction::new(name, None);
@@ -27,39 +36,72 @@ impl Default for Export {
             action
         };
         Self {
-            sheet: Rc::default(),
+            sheet: RefCell::default(),
+            running: Cell::default(),
             save: action("save-pdf"),
             print: action("print"),
         }
     }
 }
 
+impl Shared {
+    fn update(&self) {
+        let enabled = !self.running.get() && self.sheet.borrow().is_some();
+        self.save.set_enabled(enabled);
+        self.print.set_enabled(enabled);
+    }
+
+    /// The data for a new export. It is a copy, so the export goes on with what
+    /// the user saw when the card is removed.
+    fn begin(self: &Rc<Self>) -> Option<(Sheet, Running)> {
+        if self.running.get() {
+            return None;
+        }
+        let sheet = self.sheet.borrow().clone()?;
+        self.running.set(true);
+        self.update();
+        Some((sheet, Running(Rc::clone(self))))
+    }
+}
+
+/// An export that runs. It ends when this is dropped.
+struct Running(Rc<Shared>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.set(false);
+        self.0.update();
+    }
+}
+
 impl Export {
     pub fn add_actions(&self, window: &Window) {
-        // The action takes its own copy of the data, so it goes on with what
-        // the user saw when the card is removed.
-        let sheet = Rc::clone(&self.sheet);
-        self.save.connect_activate(glib::clone!(
+        let shared = &self.shared;
+        // Weak: `shared` owns the action, and the action owns the closure.
+        shared.save.connect_activate(glib::clone!(
             #[weak]
             window,
+            #[weak]
+            shared,
             move |_, _| {
-                if let Some(sheet) = sheet.borrow().clone() {
-                    glib::spawn_future_local(save(window, sheet));
+                if let Some((sheet, running)) = shared.begin() {
+                    glib::spawn_future_local(save(window, sheet, running));
                 }
             }
         ));
-        let sheet = Rc::clone(&self.sheet);
-        self.print.connect_activate(glib::clone!(
+        shared.print.connect_activate(glib::clone!(
             #[weak]
             window,
+            #[weak]
+            shared,
             move |_, _| {
-                if let Some(sheet) = sheet.borrow().clone() {
-                    print(&window, &sheet);
+                if let Some((sheet, running)) = shared.begin() {
+                    print(&window, &sheet, running);
                 }
             }
         ));
-        window.add_action(&self.save);
-        window.add_action(&self.print);
+        window.add_action(&shared.save);
+        window.add_action(&shared.print);
     }
 
     pub fn show_state(&self, state: &State) {
@@ -67,13 +109,12 @@ impl Export {
             State::Card(data) => Sheet::new(data),
             _ => None,
         };
-        self.save.set_enabled(sheet.is_some());
-        self.print.set_enabled(sheet.is_some());
-        self.sheet.replace(sheet);
+        self.shared.sheet.replace(sheet);
+        self.shared.update();
     }
 }
 
-async fn save(window: Window, sheet: Sheet) {
+async fn save(window: Window, sheet: Sheet, _running: Running) {
     let filter = gtk::FileFilter::new();
     filter.set_name(Some(&gettext("PDF Documents")));
     filter.add_mime_type("application/pdf");
@@ -90,14 +131,14 @@ async fn save(window: Window, sheet: Sheet) {
         Ok(file) => file,
         Err(error) if error.matches(gtk::DialogError::Dismissed) => return,
         Err(error) => {
-            glib::g_warning!("steel", "file dialog: {}", error.message());
+            glib::g_warning!("steel", "file dialog: {}", log_text(&error));
             return;
         }
     };
-    let result = file
-        .path()
-        .ok_or_else(|| io::ErrorKind::Unsupported.into())
-        .and_then(|path| sheet.save(&path));
+    let result = match file.path() {
+        Some(path) => write(&window, sheet, path).await,
+        None => Err(io::ErrorKind::Unsupported.into()),
+    };
     match result {
         Ok(()) => saved(&window, file),
         Err(error) => {
@@ -106,6 +147,28 @@ async fn save(window: Window, sheet: Sheet) {
             alert(&window, &gettext("Could Not Save the PDF"), &reason(&error));
         }
     }
+}
+
+/// Draws the PDF on the thread of the interface and writes it on another one.
+async fn write(window: &Window, sheet: Sheet, path: PathBuf) -> io::Result<()> {
+    let pdf = render(sheet).await?;
+    // The application does not quit in the middle of the write.
+    let _hold = window.application().map(|application| application.hold());
+    gio::spawn_blocking(move || write_file(&path, &pdf))
+        .await
+        .map_err(|_| io::Error::other("the write stopped"))?
+}
+
+/// GTK runs the main loop while it makes the PDF. `GLib` aborts when a future is
+/// ready in a main loop that runs inside another future. So an idle callback,
+/// which is not a future, does this work.
+async fn render(sheet: Sheet) -> io::Result<Vec<u8>> {
+    let (sender, receiver) = async_channel::bounded(1);
+    glib::idle_add_local_once(move || {
+        // The channel is empty, and the receiver waits.
+        let _ = sender.try_send(sheet.render());
+    });
+    receiver.recv().await.map_err(io::Error::other)?
 }
 
 fn saved(window: &Window, file: gio::File) {
@@ -142,13 +205,17 @@ fn open_failed(window: &Window) {
     window.add_toast(adw::Toast::new(&gettext("Could Not Open the PDF")));
 }
 
-fn print(window: &Window, sheet: &Sheet) {
+fn print(window: &Window, sheet: &Sheet, running: Running) {
     let operation = sheet.operation();
     operation.set_allow_async(true);
+    // The print ends with `done`. On some errors of the portal, GTK only drops
+    // the operation, and this closure with it.
+    let running = Cell::new(Some(running));
     operation.connect_done(glib::clone!(
         #[weak]
         window,
         move |operation, result| {
+            running.take();
             if result == gtk::PrintOperationResult::Error {
                 print_failed(&window, operation.error().as_ref());
             }
@@ -160,9 +227,16 @@ fn print(window: &Window, sheet: &Sheet) {
 }
 
 fn print_failed(window: &Window, error: Option<&glib::Error>) {
+    let logged = error.map_or_else(String::new, log_text);
+    glib::g_message!("steel", "print failed: {logged}");
     let message = error.map_or("", glib::Error::message);
-    glib::g_message!("steel", "print failed: {message}");
     alert(window, &gettext("Could Not Print"), message);
+}
+
+/// The domain and the code of an error, for the log. The message of GTK can
+/// have the file name, which has the name of a person.
+fn log_text(error: &glib::Error) -> String {
+    format!("{} {}", error.domain().as_str(), error.code())
 }
 
 /// The reason in words that the user can act on.
@@ -187,6 +261,17 @@ fn alert(window: &Window, title: &str, body: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_has_no_message_of_an_error() {
+        let error = glib::Error::new(
+            gio::IOErrorEnum::Exists,
+            "Error opening file “/home/a/Петровић Милица.pdf”",
+        );
+        let logged = log_text(&error);
+        assert!(!logged.contains("Петровић") && !logged.contains('/'));
+        assert_eq!(logged, "g-io-error-quark 2");
+    }
 
     #[test]
     fn reasons_of_errors() {
