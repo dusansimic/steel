@@ -281,6 +281,62 @@ enum Fault {
     LostAnswer,
 }
 
+/// The answer to the change command tells if the card did something. A lost
+/// answer does not.
+#[test]
+fn an_unclear_change_is_an_error_of_its_own() {
+    let change = |answer: Result<u16, Error>| {
+        let mut answer = Some(answer);
+        let mut card = Tamper::new(virtual_card(Scenario::Normal), move |command, _| {
+            (command[1] == 0x24).then(|| {
+                let answer = answer.take().expect("one change command");
+                answer.map(|status| status.to_be_bytes().to_vec())
+            })
+        });
+        let result = run(&mut card, Action::Change, PIN, Refuse);
+        assert_eq!(pin_commands(&card.sent), 2);
+        result
+    };
+    for answer in [
+        Err(Error::CardRemoved),
+        Err(Error::CardReset),
+        Ok(0x6F00),
+        Ok(0x6581),
+        Ok(0x6300),
+        Ok(0x6110),
+    ] {
+        assert!(matches!(change(answer), Err(Error::ChangeUnknown(_))));
+    }
+    for status in [0x6400, 0x6700, 0x6982, 0x6A80, 0x6D00] {
+        assert!(matches!(
+            change(Ok(status)),
+            Err(Error::Status { status: found, .. }) if found == status
+        ));
+    }
+    assert!(matches!(
+        change(Ok(0x63C2)),
+        Err(Error::WrongPin { attempts_left: 2 })
+    ));
+    assert!(matches!(change(Ok(0x6983)), Err(Error::Locked)));
+}
+
+/// A removal before the change command leaves no doubt: the PIN is the same.
+#[test]
+fn a_removal_before_the_change_command_is_clear() {
+    let mut card = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
+        if Received(command.to_vec()).carries_pin() {
+            Some(Err(Error::CardRemoved))
+        } else {
+            None
+        }
+    });
+    assert!(matches!(
+        run(&mut card, Action::Change, PIN, Refuse),
+        Err(Error::CardRemoved)
+    ));
+    assert_eq!(pin_commands(&card.sent), 1);
+}
+
 #[test]
 fn a_command_with_a_pin_is_never_sent_again() {
     let faults = [

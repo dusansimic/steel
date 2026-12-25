@@ -9,7 +9,8 @@ card-picture spinner {
   color: white;
 }
 
-row.command .subtitle {
+row.command .subtitle,
+row.code .subtitle {
   font-family: monospace;
 }
 
@@ -17,4 +18,23 @@ row.command .subtitle {
   background-color: color-mix(in srgb, var(--warning-bg-color) 30%, transparent);
   border-radius: 12px;
   padding: 12px;
+}
+
+row.low-attempts {
+  background-color: color-mix(in srgb, var(--warning-bg-color) 30%, transparent);
+}
+
+row.last-attempt {
+  background-color: color-mix(in srgb, var(--error-bg-color) 30%, transparent);
+}
+
+/* Grey text is hard to read on the tint. */
+row.low-attempts .subtitle,
+row.last-attempt .subtitle {
+  opacity: 1;
+}
+
+row.low-attempts label.title,
+row.last-attempt label.title {
+  font-weight: bold;
 }

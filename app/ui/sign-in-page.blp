@@ -3,6 +3,18 @@ using Adw 1;
 
 template $SteelSignInPage: Adw.Bin {
   Adw.PreferencesPage {
+    Adw.PreferencesGroup attempts_group {
+      // Only with fewer than three PIN attempts.
+      visible: false;
+
+      Adw.ActionRow attempts_row {
+        [prefix]
+        Image {
+          icon-name: "dialog-warning-symbolic";
+        }
+      }
+    }
+
     Adw.PreferencesGroup {
       title: _("Portals");
 

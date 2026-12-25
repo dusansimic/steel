@@ -68,6 +68,9 @@ pub struct CardData {
     pub identity: Arc<Identity>,
     pub photo: Photo,
     pub certificates: Certificates,
+    /// The PIN attempts that are left, when Steel asked the card and the card
+    /// told them.
+    pub attempts: Option<u8>,
 }
 
 #[derive(Debug, Clone)]

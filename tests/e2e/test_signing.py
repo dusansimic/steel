@@ -14,6 +14,7 @@ from a11y import wait_until
 from conftest import SECRETS
 from eporezi import assert_signature
 from gi.repository import Atspi
+from pin import pin_commands, pin_entry, type_pin
 
 PIN = "1234"
 WRONG_PIN = "4321"
@@ -28,11 +29,6 @@ LOGIN_DIALOG = "Sign In to ePorezi?"
 FORM_DIALOG = "Sign Tax Form?"
 # The status that the page gets for a signature that did not happen.
 SIGN_FAILED = 1500
-
-
-def pin_commands(card):
-    """The result of each command with a PIN that the card received."""
-    return [command["pin"] for command in card.commands() if "pin" in command]
 
 
 def start(steel, virtual_card, scenario="normal"):
@@ -65,28 +61,6 @@ def enter_pin(app, heading, pin):
     )
     app.screenshot("dialog")
     app.window.press("Return")
-
-
-def type_pin(app, pin):
-    """Types when the entry has the focus. A key before that would be lost."""
-    entry = wait_until("the PIN entry", lambda: pin_entry(app))
-    wait_until(
-        "the focus is in the PIN entry",
-        lambda: entry.get_state_set().contains(Atspi.StateType.FOCUSED),
-    )
-    app.window.type(pin)
-    wait_until(
-        "the PIN entry has all digits",
-        lambda: Atspi.Text.get_character_count(entry) == len(pin),
-    )
-    return entry
-
-
-def pin_entry(app):
-    for node in app.window.nodes():
-        if node.get_name() == "PIN" and node.get_text_iface():
-            return node if app.window.is_showing(node) else None
-    return None
 
 
 @pytest.mark.parametrize("browser", ["firefox", "chromium"])

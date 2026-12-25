@@ -129,7 +129,9 @@ impl<T: Transport> Card<T> {
 
     /// Changes the PIN and then resets the card. `certificate` (DER) is one of
     /// the card that the user saw: another card gets [`Error::AnotherCard`] and
-    /// no PIN.
+    /// no PIN. [`Error::ChangeUnknown`] means that the card has the old PIN or
+    /// the new one. Each other error, also as the cause of
+    /// [`Error::ResetFailed`], means that the PIN did not change.
     pub fn change_pin(
         &mut self,
         certificate: &[u8],
@@ -143,7 +145,7 @@ impl<T: Transport> Card<T> {
             let mut data = Zeroizing::new([0; 16]);
             data[..8].copy_from_slice(old.padded());
             data[8..].copy_from_slice(new.padded());
-            pin_result(session.change_pin(&data)?, "change PIN")
+            change_result(session.change_pin(&data))
         })
     }
 
@@ -345,6 +347,18 @@ fn verify(
         _ => {}
     }
     pin_result(session.verify_pin(pin.padded())?, "verify PIN")
+}
+
+/// The change command went to the card, so a lost or unclear answer does not
+/// tell if the PIN changed.
+fn change_result(answer: Result<u16, Error>) -> Result<(), Error> {
+    let status = answer.map_err(|error| Error::ChangeUnknown(Box::new(error)))?;
+    // With these values of SW1 the card did nothing (ISO 7816-4, 5.6).
+    let refused = matches!(status.to_be_bytes()[0], 0x64 | 0x67..=0x6E);
+    match pin_result(status, "change PIN") {
+        Err(error @ Error::Status { .. }) if !refused => Err(Error::ChangeUnknown(Box::new(error))),
+        result => result,
+    }
 }
 
 fn pin_result(status: u16, command: &'static str) -> Result<(), Error> {

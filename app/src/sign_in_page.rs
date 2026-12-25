@@ -1,5 +1,5 @@
-//! The Sign In view: the portals, the `ePorezi` connection and the certificates
-//! of the card.
+//! The Sign In view: the portals, the `ePorezi` connection, the certificates
+//! of the card and the PIN attempts.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -9,14 +9,20 @@ use steel_card::time::Date;
 use steel_card::{Certificate, Role};
 
 use crate::present::{self, Level};
-use crate::{BridgeStatus, Certificates, State};
+use crate::{BridgeStatus, Certificates, State, certificate_dialog};
 
 mod imp {
+    use std::cell::RefCell;
+
     use super::*;
 
     #[derive(Debug, Default, gtk::CompositeTemplate)]
     #[template(resource = "/me/dusansimic/Steel/sign-in-page.ui")]
     pub struct SignInPage {
+        #[template_child]
+        pub attempts_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub attempts_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub status_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
@@ -29,6 +35,8 @@ mod imp {
         pub certificates_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub certificates: TemplateChild<gtk::ListBox>,
+        /// The open details and their certificate (DER).
+        pub details: RefCell<Option<(Vec<u8>, adw::Dialog)>>,
     }
 
     #[glib::object_subclass]
@@ -62,6 +70,8 @@ impl SignInPage {
         let imp = self.imp();
         imp.certificates.remove_all();
         imp.certificates_group.set_description(None);
+        self.show_attempts(state);
+        self.close_old_details(state);
         let (title, description) = match state {
             State::Card(data) => match &data.certificates {
                 Certificates::Read { list, damaged } if !list.is_empty() => {
@@ -127,6 +137,54 @@ impl SignInPage {
         imp.status_group.set_visible(true);
     }
 
+    fn show_attempts(&self, state: &State) {
+        let imp = self.imp();
+        let warning = match state {
+            State::Card(data) => data.attempts.and_then(present::attempts_warning),
+            _ => None,
+        };
+        imp.attempts_group.set_visible(warning.is_some());
+        let Some(warning) = warning else {
+            return;
+        };
+        imp.attempts_row.set_title(&warning.title);
+        imp.attempts_row.set_subtitle(&warning.detail);
+        let (style, old) = if warning.severe {
+            ("last-attempt", "low-attempts")
+        } else {
+            ("low-attempts", "last-attempt")
+        };
+        imp.attempts_row.remove_css_class(old);
+        imp.attempts_row.add_css_class(style);
+    }
+
+    /// The details have personal data, so they go away with the certificate.
+    fn close_old_details(&self, state: &State) {
+        let there = |der: &[u8]| {
+            matches!(state, State::Card(data) if matches!(
+                &data.certificates,
+                Certificates::Read { list, .. } if list.iter().any(|c| c.der == der)
+            ))
+        };
+        // The borrow ends before the dialog closes.
+        let old = self
+            .imp()
+            .details
+            .borrow_mut()
+            .take_if(|(der, _)| !there(der));
+        if let Some((_, dialog)) = old {
+            dialog.force_close();
+        }
+    }
+
+    fn show_details(&self, certificate: &Certificate) {
+        let dialog = certificate_dialog::certificate_dialog(certificate);
+        dialog.present(Some(self));
+        self.imp()
+            .details
+            .replace(Some((certificate.der.clone(), dialog)));
+    }
+
     fn fill(&self, certificates: &[Certificate], today: Date) {
         let mut certificates: Vec<&Certificate> = certificates.iter().collect();
         certificates.sort_by_key(|c| c.role != Role::Authentication);
@@ -135,13 +193,28 @@ impl SignInPage {
             let row = adw::ActionRow::builder()
                 .title(&text.name)
                 .subtitle(&text.detail)
+                .activatable(true)
                 .build();
             let state = gtk::Label::builder()
                 .label(&text.state.text)
                 .css_classes(["heading", text.state.level.css_class()])
                 .build();
             row.add_suffix(&state);
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let certificate = certificate.clone();
+            row.connect_activated(glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |_| page.show_details(&certificate)
+            ));
             self.imp().certificates.append(&row);
         }
+        // Its action is off while a signature runs.
+        let change = adw::ButtonRow::builder()
+            .title(gettext("_Change PIN…"))
+            .use_underline(true)
+            .action_name("win.change-pin")
+            .build();
+        self.imp().certificates.append(&change);
     }
 }

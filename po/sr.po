@@ -741,3 +741,162 @@ msgid_plural "{n} attempts left before the card locks. Nothing was signed. To tr
 msgstr[0] "Остао је {n} покушај пре закључавања картице. Ништа није потписано. За нови покушај почните поново на веб страници."
 msgstr[1] "Остала су {n} покушаја пре закључавања картице. Ништа није потписано. За нови покушај почните поново на веб страници."
 msgstr[2] "Остало је {n} покушаја пре закључавања картице. Ништа није потписано. За нови покушај почните поново на веб страници."
+
+#: app/src/certificate_dialog.rs
+msgid "Certificate"
+msgstr "Сертификат"
+
+#: app/src/pin_change.rs
+msgid "Changing the PIN…"
+msgstr "Мењање ПИН-а…"
+
+#: app/src/pin_change.rs
+msgid "PIN changed"
+msgstr "ПИН је промењен"
+
+#: app/src/pin_change.rs
+msgid "Each PIN needs at least 4 digits"
+msgstr "Сваки ПИН мора имати најмање 4 цифре"
+
+#: app/src/pin_change.rs
+msgid "The new PINs are not the same"
+msgstr "Нови ПИН-ови се не поклапају"
+
+#: app/src/pin_change.rs
+msgid "The new PIN is the same as the current PIN"
+msgstr "Нови ПИН је исти као тренутни"
+
+#: app/src/pin_change.rs
+msgid "Change PIN"
+msgstr "Промена ПИН-а"
+
+#: app/src/pin_change.rs
+msgid "A PIN has 4 to 8 digits."
+msgstr "ПИН има од 4 до 8 цифара."
+
+#: app/src/pin_change.rs
+msgid "C_hange"
+msgstr "_Промени"
+
+#: app/src/pin_change.rs
+msgid "Current PIN"
+msgstr "Тренутни ПИН"
+
+#: app/src/pin_change.rs
+msgid "New PIN"
+msgstr "Нови ПИН"
+
+#: app/src/pin_change.rs
+msgid "New PIN again"
+msgstr "Поновите нови ПИН"
+
+#: app/src/pin_change.rs
+msgid "Another program is logged in to the card. Steel ends that login when you change the PIN."
+msgstr "Други програм је пријављен на картицу. Steel ће ту пријаву прекинути када промените ПИН."
+
+#: app/src/pin_change.rs
+msgid "The PIN did not change. Insert the card and try again."
+msgstr "ПИН није промењен. Убаците картицу и покушајте поново."
+
+#: app/src/pin_change.rs
+msgid "The connection to the card broke during the change. Steel does not know which PIN is valid now. Next time, try the new PIN first. If it is wrong, use the old PIN."
+msgstr "Веза са картицом је прекинута током промене. Steel не зна који ПИН сада важи. Следећи пут прво пробајте нови ПИН. Ако није исправан, унесите стари."
+
+#: app/src/pin_change.rs
+msgid "The PIN did not change. Try again to confirm the last attempt."
+msgstr "ПИН није промењен. Покушајте поново да бисте потврдили последњи покушај."
+
+#: app/src/pin_change.rs
+msgid "The PIN did not change. Close the other program and try again."
+msgstr "ПИН није промењен. Затворите други програм и покушајте поново."
+
+#: app/src/pin_change.rs
+msgid "PIN Change Not Confirmed"
+msgstr "Промена ПИН-а није потврђена"
+
+#: app/src/pin_change.rs
+msgid "Could Not Change the PIN"
+msgstr "ПИН није могао да се промени"
+
+#: app/src/pin_change.rs
+msgid "The PIN did not change. Remove the card, insert it again and try again."
+msgstr "ПИН није промењен. Извадите картицу, поново је убаците и покушајте опет."
+
+#: app/src/pin_change.rs
+msgid "The PIN changed."
+msgstr "ПИН је промењен."
+
+#: app/src/pin_change.rs
+msgid "The PIN was wrong and did not change."
+msgstr "ПИН је био погрешан и није промењен."
+
+#: app/src/pin_change.rs
+msgid "The PIN did not change."
+msgstr "ПИН није промењен."
+
+#: app/src/present.rs
+msgid "Copy Serial Number"
+msgstr "Копирај серијски број"
+
+#: app/src/present.rs
+msgid "Copy Fingerprint"
+msgstr "Копирај отисак"
+
+#: app/src/present.rs
+msgid "Serial number copied"
+msgstr "Серијски број је копиран"
+
+#: app/src/present.rs
+msgid "Fingerprint copied"
+msgstr "Отисак је копиран"
+
+#: app/src/present.rs
+msgid "Owner"
+msgstr "Власник"
+
+#: app/src/present.rs
+msgid "Issuer"
+msgstr "Издавалац"
+
+#: app/src/present.rs
+msgid "Valid from"
+msgstr "Важи од"
+
+#: app/src/present.rs
+msgid "Valid until"
+msgstr "Важи до"
+
+#: app/src/present.rs
+msgid "Use"
+msgstr "Намена"
+
+#: app/src/present.rs
+msgid "SHA-256 fingerprint"
+msgstr "SHA-256 отисак"
+
+#: app/src/present.rs
+msgid "If you type a wrong PIN, also in the browser, the card locks and only the police (MUP) can unlock it. The browser does not warn you."
+msgstr "Ако унесете погрешан ПИН, и у прегледачу, картица ће се закључати и само полиција (МУП) може да је откључа. Прегледач вас неће упозорити."
+
+#: app/src/present.rs
+msgid "The browser does not warn you about this. Type your PIN with care."
+msgstr "Прегледач вас на ово не упозорава. Пажљиво унесите ПИН."
+
+#: app/src/signing.rs
+msgid "Steel refused a signature during the PIN change. Start again on the web page."
+msgstr "Steel је одбио потписивање током промене ПИН-а. Почните поново на веб страници."
+
+#: app/src/sign_in_page.rs
+msgid "_Change PIN…"
+msgstr "_Промени ПИН…"
+
+#: app/src/pin_change.rs
+msgid "{n} attempt left before the card locks. The PIN did not change."
+msgid_plural "{n} attempts left before the card locks. The PIN did not change."
+msgstr[0] "Остао је {n} покушај пре закључавања картице. ПИН није промењен."
+msgstr[1] "Остала су {n} покушаја пре закључавања картице. ПИН није промењен."
+msgstr[2] "Остало је {n} покушаја пре закључавања картице. ПИН није промењен."
+
+#: app/src/pin_change.rs
+msgid "The PIN of no card changed. Try again."
+msgstr "Ниједној картици ПИН није промењен. Покушајте поново."

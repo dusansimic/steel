@@ -273,7 +273,9 @@ fn fill(group: &adw::PreferencesGroup, list: &gtk::ListBox, fields: &[Field]) {
     }
 }
 
-fn row(field: &Field) -> adw::ActionRow {
+/// A row with a value and, for some values, a copy button. The button shows its
+/// message with the action `win.toast`.
+pub(crate) fn row(field: &Field) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         // Data of the card is not markup.
         .use_markup(false)

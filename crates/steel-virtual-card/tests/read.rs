@@ -236,8 +236,12 @@ fn certificates_with_roles_and_keys() {
     assert_eq!(login.key, Some(KeyId([0x60, 0x05])));
     assert_eq!(signature.role, Role::Signature);
     assert_eq!(signature.key, Some(KeyId([0x60, 0x19])));
+    assert_eq!(login.serial_number, 1001_u16.to_be_bytes());
+    assert_eq!(signature.serial_number, 1002_u16.to_be_bytes());
     for certificate in &certificates {
         assert!(certificate.common_name == "Милица Петровић");
+        // The virtual card has self-signed certificates.
+        assert!(certificate.issuer == "Милица Петровић");
         assert!(certificate.not_before.date() < today);
         assert_eq!(certificate.validity(today), Validity::Valid);
     }

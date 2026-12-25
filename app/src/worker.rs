@@ -124,6 +124,11 @@ impl Board {
         }
     }
 
+    /// True while the card in `reader` did not reset.
+    fn holds(&self, reader: &str) -> bool {
+        self.unreset.iter().any(|(name, _)| name == reader)
+    }
+
     fn hold(&mut self, reader: &str, unreset: async_channel::Sender<()>) {
         let lost = self.lost.iter().any(|name| name == reader);
         if lost {
@@ -178,18 +183,20 @@ impl Board {
             Message::Retry(insertion) if insertion == self.current() => self.read_shown(),
             Message::Retry(_) => None,
             // The PIN of a card that left is dropped here.
-            Message::Sign(signer::Request::Sign(sign)) => {
-                // The user has decided, so nothing waits for the card now.
-                self.watch = None;
-                match self.check(sign.insertion) {
-                    Ok(()) => Some(Job::Sign(signer::Request::Sign(sign))),
-                    Err(error) => {
-                        sign.refuse(error);
-                        None
+            Message::Sign(request) => match request.pin_insertion() {
+                Some(insertion) => {
+                    // The user has decided, so nothing waits for the card now.
+                    self.watch = None;
+                    match self.check(insertion) {
+                        Ok(()) => Some(Job::Sign(request)),
+                        Err(error) => {
+                            request.refuse(error);
+                            None
+                        }
                     }
                 }
-            }
-            Message::Sign(request) => Some(Job::Sign(request)),
+                None => Some(Job::Sign(request)),
+            },
         };
         self.check_watch();
         job
@@ -232,6 +239,9 @@ pub trait Screen {
     /// if the card is gone or another one is there.
     fn check(&self, insertion: Insertion) -> Result<(), Error>;
 
+    /// Shows new data of the card of `insertion`, if it is on the screen.
+    fn show(&self, insertion: Insertion, data: &CardData);
+
     /// Sends [`CardEvent::Left`] when the card of `insertion` leaves the
     /// screen, or at once if it is not there.
     fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>);
@@ -247,6 +257,10 @@ impl Screen for Mutex<Board> {
 
     fn check(&self, insertion: Insertion) -> Result<(), Error> {
         lock(self).check(insertion)
+    }
+
+    fn show(&self, insertion: Insertion, data: &CardData) {
+        lock(self).publish(insertion, State::Card(data.clone()));
     }
 
     fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>) {
@@ -331,8 +345,10 @@ fn run<T: Transport>(
                     continue;
                 }
                 let publish = |state| lock(board).publish(insertion, state);
-                let certificates = read(&reader, &mut connect, &publish);
-                signer.remember(insertion, reader, certificates);
+                // A card that did not reset gets no question about its PIN.
+                let count = !lock(board).holds(&reader);
+                let data = read(&reader, &mut connect, &publish, count);
+                signer.remember(insertion, reader, data);
             }
             Job::Sign(request) => signer.handle(request, board, &mut connect),
         }
@@ -343,11 +359,12 @@ fn read<T: Transport>(
     reader: &str,
     connect: &mut impl FnMut(&str) -> Result<T, Error>,
     publish: &impl Fn(State) -> bool,
-) -> Certificates {
+    count: bool,
+) -> Option<CardData> {
     let mut atr = Vec::new();
     let result = connect(reader).and_then(|mut transport| {
         atr = transport.atr()?;
-        read_card(Card::new(transport), publish)
+        read_card(Card::new(transport), publish, count)
     });
     result.unwrap_or_else(|error| {
         let state = failure(error, reader, atr);
@@ -355,23 +372,26 @@ fn read<T: Transport>(
         if publish(state) {
             gtk::glib::g_message!("steel", "read failed: {name}");
         }
-        Certificates::Unreadable
+        None
     })
 }
 
 /// Reads all data and drops the connection, so that other programs can use
-/// the card. It stops when `publish` says that the card is not on the screen.
+/// the card. `count` asks for the PIN attempts too. When `publish` says that the
+/// card is not on the screen, it stops and returns `None`.
 fn read_card<T: Transport>(
     mut card: Card<T>,
     publish: &impl Fn(State) -> bool,
-) -> Result<Certificates, Error> {
+    count: bool,
+) -> Result<Option<CardData>, Error> {
     let mut data = CardData {
         identity: Arc::new(card.read_identity()?),
         photo: Photo::Pending,
         certificates: Certificates::Pending,
+        attempts: None,
     };
     if !publish(State::Card(data.clone())) {
-        return Ok(Certificates::Pending);
+        return Ok(None);
     }
 
     data.photo = match card.read_photo() {
@@ -384,7 +404,7 @@ fn read_card<T: Transport>(
         Err(error) => return Err(error),
     };
     if !publish(State::Card(data.clone())) {
-        return Ok(Certificates::Pending);
+        return Ok(None);
     }
 
     data.certificates = match card.certificates() {
@@ -397,9 +417,19 @@ fn read_card<T: Transport>(
         Err(Error::Malformed(_) | Error::Status { .. }) => Certificates::Unreadable,
         Err(error) => return Err(error),
     };
-    let certificates = data.certificates.clone();
-    publish(State::Card(data));
-    Ok(certificates)
+    // Once, together with the certificates and without a PIN. A login in the
+    // browser does not warn before the last attempt, so Steel must.
+    if count && matches!(&data.certificates, Certificates::Read { list, .. } if !list.is_empty()) {
+        data.attempts = match card.attempts_left() {
+            Ok(attempts) => Some(attempts),
+            Err(error @ (Error::CardRemoved | Error::NoCard)) => return Err(error),
+            // A login of another program hides the number. No error here must
+            // hide the data of the card.
+            Err(_) => None,
+        };
+    }
+    publish(State::Card(data.clone()));
+    Ok(Some(data))
 }
 
 fn failure(error: Error, reader: &str, atr: Vec<u8>) -> State {
@@ -678,8 +708,9 @@ mod tests {
         assert_eq!(names(&updates), ["reading", "card", "card", "card"]);
         assert!(updates.iter().all(|u| u.insertion != first.insertion));
         assert_eq!(*gate.connected.lock().unwrap(), [A, B]);
-        // Identity and photo of A, not its certificates. Then all three of B.
-        assert_eq!(*gate.transactions.lock().unwrap(), 5);
+        // Identity and photo of A, not its certificates. Then all of B:
+        // identity, photo, certificates and attempts.
+        assert_eq!(*gate.transactions.lock().unwrap(), 6);
     }
 
     #[test]
@@ -932,6 +963,63 @@ mod tests {
         assert!(now(&worker).is_empty());
         worker.send(removed(B));
         assert_eq!(now(&worker), ["no card"]);
+    }
+
+    #[test]
+    fn a_read_gets_the_attempts_one_time_without_a_pin() {
+        for (scenario, attempts) in [
+            (Scenario::Normal, Some(3)),
+            (Scenario::OneAttemptLeft, Some(1)),
+            (Scenario::Locked, Some(0)),
+            (Scenario::NoCertificates, None),
+        ] {
+            let card = Arc::new(Mutex::new(VirtualCard::new(
+                DocumentKind::IdentityCard,
+                scenario,
+            )));
+            let shared = Arc::clone(&card);
+            let worker = spawn(move |_| Ok(Shared(Arc::clone(&shared))));
+            worker.send(inserted(A));
+            let updates = until_read(&worker);
+            assert_eq!(last_card(&updates).attempts, attempts, "{scenario:?}");
+            let card = card.lock().unwrap();
+            let asked = card
+                .received()
+                .iter()
+                .filter(|c| c.0 == [0x00, 0x20, 0x00, 0x80]);
+            assert_eq!(
+                asked.count(),
+                usize::from(attempts.is_some()),
+                "{scenario:?}"
+            );
+            assert!(card.received().iter().all(|c| !c.carries_pin()));
+        }
+    }
+
+    /// The card service stops and starts again, with the same card in the
+    /// reader.
+    #[test]
+    fn a_card_that_did_not_reset_is_not_asked_for_its_attempts() {
+        let card = Arc::new(Mutex::new(VirtualCard::new(
+            DocumentKind::IdentityCard,
+            Scenario::Normal,
+        )));
+        let shared = Arc::clone(&card);
+        let worker = spawn(move |_| Ok(Shared(Arc::clone(&shared))));
+        worker.send(inserted(A));
+        until_read(&worker);
+        let (unreset, left) = async_channel::bounded(1);
+        worker.board.hold(A, unreset);
+        let before = card.lock().unwrap().received().len();
+        worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
+        worker.send(inserted(A));
+        assert_eq!(next(&worker).state.name(), "service unavailable");
+        let updates = until_read(&worker);
+        assert_eq!(last_card(&updates).attempts, None);
+        let card = card.lock().unwrap();
+        assert!(card.received()[before..].iter().all(|c| c.0[1] != 0x20));
+        assert_eq!(left.try_recv(), Ok(()));
+        assert!(!left.is_closed());
     }
 
     #[test]
