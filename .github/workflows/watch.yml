@@ -1,0 +1,52 @@
+# Opens an issue when something outside of the repository needs attention. The
+# other tests cannot see these changes.
+name: Watch
+
+on:
+  schedule:
+    - cron: "43 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: image
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/dev-image.yml
+
+  watch:
+    name: watch
+    needs: image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      issues: write
+    container:
+      image: ${{ needs.image.outputs.image }} # zizmor: ignore[unpinned-images] a digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Without this, the checks only print the issue that they would open.
+      STEEL_WATCH_OPEN_ISSUES: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The three checks do not depend on each other.
+      - run: mise run watch:eporezi
+      - run: mise run watch:opensc
+        if: ${{ !cancelled() }}
+      - run: mise run watch:advisories
+        if: ${{ !cancelled() }}

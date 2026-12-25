@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      aarch64:
+        description: Also build and test the Flatpak for aarch64
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -136,11 +141,76 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The bundle is built in the GNOME builder image, and then installed and
+  # tested on Ubuntu 26.04. Both run in containers of the tasks.
+  flatpak:
+    name: flatpak (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.aarch64 && '["x86_64", "aarch64"]' || '["x86_64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    env:
+      # The runner also has podman, but docker runs privileged containers as root.
+      STEEL_ENGINE: docker
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.17
+          install: false
+          cache: false
+      - run: mise run flatpak
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: target/flatpak/steel-${{ matrix.arch }}.flatpak
+          if-no-files-found: error
+
+  flatpak-test:
+    name: flatpak-test (${{ matrix.arch }})
+    needs: flatpak
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.aarch64 && '["x86_64", "aarch64"]' || '["x86_64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    env:
+      STEEL_ENGINE: docker
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.17
+          install: false
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: target/flatpak
+      - run: mise run flatpak:smoke
+      # The persons on the screen are fictional.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: flatpak-test-${{ matrix.arch }}
+          path: test-output/flatpak
+          retention-days: 7
+          if-no-files-found: warn
+
   # The only required check. It fails when a job failed, was skipped or was
   # cancelled.
   ci-ok:
     name: ci-ok
-    needs: [image, lint, unit, gui, e2e]
+    needs: [image, lint, unit, gui, e2e, flatpak, flatpak-test]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 15

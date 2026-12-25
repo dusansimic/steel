@@ -1,0 +1,35 @@
+# The PKCS#11 module for the browser, from vendor/. The app copies it out of the
+# sandbox. To build it, add this file to the modules of the manifest:
+#   - flatpak/srb-id-pkcs11.yaml
+name: srb-id-pkcs11
+buildsystem: simple
+build-options:
+  # build-module.sh takes llvm-strip from the Rust toolchain.
+  append-path: /usr/lib/sdk/rust-stable/bin:/run/build/srb-id-pkcs11/zig
+build-commands:
+  - CARGO_BUILD_JOBS="$FLATPAK_BUILDER_N_JOBS" build-aux/build-module.sh "$FLATPAK_ARCH"
+  - install -D -m 755 "target/module/$FLATPAK_ARCH/libsrb-id-pkcs11.so" -t /app/lib/steel
+  - install -D -m 644 vendor/srb-id-pkcs11/LICENSE -t "/app/share/licenses/$FLATPAK_ID/srb-id-pkcs11"
+  - install -D -m 644 vendor/zig-packages/pcsc-*/LICENSE -t "/app/share/licenses/$FLATPAK_ID/pcsc-z"
+  - install -D -m 644 vendor/zig-packages/base-*/LICENSE -t "/app/share/licenses/$FLATPAK_ID/base-z"
+sources:
+  - type: dir
+    path: ../../vendor
+    dest: vendor
+  - type: file
+    path: ../build-module.sh
+    dest: build-aux
+  - type: file
+    path: ../check-module.sh
+    dest: build-aux
+  # The Zig of mise.toml, with the checksums of mise.lock.
+  - type: archive
+    only-arches: [x86_64]
+    url: https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+    sha256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+    dest: zig
+  - type: archive
+    only-arches: [aarch64]
+    url: https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
+    sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+    dest: zig

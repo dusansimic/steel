@@ -14,12 +14,13 @@ if [[ $dependencies == *steel-virtual-card* ]]; then
     exit 1
 fi
 cargo deny check
-shellcheck build-aux/*.sh
+shellcheck build-aux/*.sh build-aux/*/*.sh
 # Without a .git directory, actionlint does not find its configuration.
 actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
 zizmor --offline .github
-ruff format --no-cache --check tests
-ruff check --no-cache tests
+ruff format --no-cache --check tests build-aux
+ruff check --no-cache tests build-aux
+build-aux/flatpak/cargo-sources.py --check
 
 blueprints=(app/**/*.blp data/**/*.blp)
 if ((${#blueprints[@]})); then
@@ -55,6 +56,4 @@ done
 rm "$template"
 
 # The version of the crates is the version of the installation.
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-grep -qF "version: '$version'" meson.build
-grep -qF "<release version=\"$version\"" data/me.dusansimic.Steel.metainfo.xml.in
+build-aux/check-version.sh
