@@ -1,0 +1,10 @@
+/target/
+/_build/
+/.flatpak-builder/
+/repo/
+/test-output/
+*.flatpak
+mise.local.toml
+.claude/
+node_modules/
+__pycache__/
