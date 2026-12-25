@@ -12,6 +12,9 @@ yanked = "deny"
 allow = [
     "Apache-2.0",
     "BSD-2-Clause",
+    # bindgen and libloading: libxml uses them only to build.
+    "BSD-3-Clause",
+    "ISC",
     "MIT",
     "Unicode-3.0",
     "Zlib",

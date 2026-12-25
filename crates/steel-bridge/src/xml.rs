@@ -1,0 +1,475 @@
+//! The enveloped XML signature that ePorezi accepts, and the purpose of the
+//! document that gets it.
+//!
+//! The form of the signature comes from eKarta
+//! (<https://github.com/vladbabic/ekarta>) and the way to tell a login from a
+//! tax form comes from epoxy (<https://github.com/semyon2105/epoxy>). Both
+//! have the MIT License; see `THIRD_PARTY.md`.
+
+use std::fmt::Write as _;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{
+    GeneralPurpose, NO_PAD_INDIFFERENT, STANDARD, STANDARD_NO_PAD,
+};
+use libxml::parser::{Parser, ParserOptions};
+use libxml::tree::c14n::{CanonicalizationMode, CanonicalizationOptions};
+use libxml::tree::{Document, Namespace, Node, SaveOptions};
+use sha2::{Digest, Sha256};
+use x509_parser::prelude::{FromDer, X509Certificate};
+
+use crate::{Failed, Purpose, name};
+
+/// A tax form with many employees has a few megabytes.
+const MAX_XML_BYTES: usize = 10 * 1024 * 1024;
+
+const MAX_FORM_NAME_CHARS: usize = 100;
+
+const NAMESPACE: &str = "http://www.w3.org/2000/09/xmldsig#";
+const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+const ENVELOPED: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
+const SHA256: &str = "http://www.w3.org/2001/04/xmlenc#sha256";
+const RSA_SHA256: &str = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+/// Java writes this declaration, directly followed by the document.
+const DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>"#;
+
+/// The page can send Base64 with or without padding and with line breaks.
+pub(crate) fn decode_base64(text: &str) -> Result<Vec<u8>, Failed> {
+    let compact: Vec<u8> = text
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .collect();
+    GeneralPurpose::new(&base64::alphabet::STANDARD, NO_PAD_INDIFFERENT)
+        .decode(compact)
+        .map_err(|_| Failed)
+}
+
+/// The output of the protocol has no padding.
+pub(crate) fn encode_base64(bytes: &[u8]) -> String {
+    STANDARD_NO_PAD.encode(bytes)
+}
+
+/// A parsed document from the web page.
+pub(crate) struct Xml(Document);
+
+impl Xml {
+    /// Refuses a DOCTYPE, and thus all entity tricks. Uses no network. Reads
+    /// the bytes as UTF-8, also when the declaration says something else.
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Failed> {
+        if bytes.len() > MAX_XML_BYTES {
+            return Err(Failed);
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| Failed)?;
+        // A DOCTYPE has no other spelling. In a comment it is refused too.
+        if text.contains("<!DOCTYPE") {
+            return Err(Failed);
+        }
+        let options = ParserOptions {
+            recover: false,
+            no_error: true,
+            no_warning: true,
+            no_net: true,
+            encoding: Some("utf-8"),
+            ..ParserOptions::default()
+        };
+        let document = Parser::default()
+            .parse_string_with_options(text, options)
+            .map_err(|_| Failed)?;
+        if !document.is_well_formed() || !document.is_ns_valid() {
+            return Err(Failed);
+        }
+        Ok(Self(document))
+    }
+
+    /// Fails for a document that can be read in two ways.
+    pub(crate) fn purpose(&self) -> Result<Purpose, Failed> {
+        let root = self.0.get_root_element().ok_or(Failed)?;
+        if root.get_name() != "envelopaEPrijave" {
+            return self.unknown();
+        }
+        let headers = children(&root, "deklaracijaZaglavlje");
+        let paths: Vec<Node> = headers
+            .iter()
+            .flat_map(|header| children(header, "xmlPath"))
+            .collect();
+        match paths.as_slice() {
+            [path] => match form_name(&path.get_content()) {
+                name if name.is_empty() => self.unknown(),
+                name => Ok(Purpose::TaxForm { name }),
+            },
+            // A document with a form header is never called a login.
+            [] if headers.is_empty() && children(&root, "timestamp").len() == 1 => {
+                Ok(Purpose::Login)
+            }
+            [] => self.unknown(),
+            _ => Err(Failed),
+        }
+    }
+
+    fn unknown(&self) -> Result<Purpose, Failed> {
+        Ok(Purpose::Unknown {
+            xml: visible(&self.canonical()?),
+        })
+    }
+
+    /// The canonical form of the whole document.
+    fn canonical(&self) -> Result<String, Failed> {
+        self.0.canonicalize(c14n(), None).map_err(|()| Failed)
+    }
+
+    /// Adds the signature as the last child of the root, without the value of
+    /// the signature. An earlier signature stays and is part of the digest.
+    pub(crate) fn prepare(self, certificate: &[u8]) -> Result<Draft, Failed> {
+        let (_, parsed) = X509Certificate::from_der(certificate).map_err(|_| Failed)?;
+        // The enveloped transform removes the new signature only, so this is
+        // the digest of the document as it is now.
+        let digest = Sha256::digest(self.canonical()?);
+
+        let mut root = self.0.get_root_element().ok_or(Failed)?;
+        let mut signature = child(&mut root, "Signature")?;
+        let namespace = Namespace::new("", NAMESPACE, &mut signature).map_err(|_| Failed)?;
+        signature.set_namespace(&namespace).map_err(|_| Failed)?;
+
+        // The children get the namespace of their parent.
+        let mut signed_info = child(&mut signature, "SignedInfo")?;
+        algorithm(&mut signed_info, "CanonicalizationMethod", C14N)?;
+        algorithm(&mut signed_info, "SignatureMethod", RSA_SHA256)?;
+        let mut reference = child(&mut signed_info, "Reference")?;
+        reference.set_attribute("URI", "").map_err(|_| Failed)?;
+        let mut transforms = child(&mut reference, "Transforms")?;
+        algorithm(&mut transforms, "Transform", ENVELOPED)?;
+        algorithm(&mut reference, "DigestMethod", SHA256)?;
+        text(&mut reference, "DigestValue", &STANDARD.encode(digest))?;
+
+        let value = child(&mut signature, "SignatureValue")?;
+
+        let mut key_info = child(&mut signature, "KeyInfo")?;
+        let mut data = child(&mut key_info, "X509Data")?;
+        // With padding: without it the login fails for some certificates.
+        text(&mut data, "X509Certificate", &STANDARD.encode(certificate))?;
+        let mut issuer = child(&mut data, "X509IssuerSerial")?;
+        text(
+            &mut issuer,
+            "X509IssuerName",
+            &name::rfc2253(parsed.issuer()),
+        )?;
+        text(&mut issuer, "X509SerialNumber", &parsed.serial.to_string())?;
+        text(&mut data, "X509SubjectName", &name::java(parsed.subject()))?;
+
+        // Inclusive canonicalization in the context of the document: the
+        // namespaces of the root are part of the signed bytes.
+        let canonical = signed_info.canonicalize(c14n()).map_err(|()| Failed)?;
+        let digest = Sha256::digest(canonical).into();
+        Ok(Draft {
+            xml: self,
+            value,
+            digest,
+        })
+    }
+}
+
+/// A document that waits for its signature.
+pub(crate) struct Draft {
+    xml: Xml,
+    value: Node,
+    /// What the private key signs.
+    pub(crate) digest: [u8; 32],
+}
+
+impl Draft {
+    /// The signed document as UTF-8.
+    pub(crate) fn finish(mut self, signature: &[u8]) -> Result<Vec<u8>, Failed> {
+        self.value
+            .append_text(&STANDARD.encode(signature))
+            .map_err(|_| Failed)?;
+        let options = SaveOptions {
+            no_declaration: true,
+            ..SaveOptions::default()
+        };
+        let body = self.xml.0.to_string_with_options(options);
+        let body = body.trim_matches('\n');
+        if body.is_empty() {
+            return Err(Failed);
+        }
+        Ok(format!("{DECLARATION}{body}").into_bytes())
+    }
+}
+
+/// Inclusive Canonical XML 1.0 without comments.
+fn c14n() -> CanonicalizationOptions {
+    CanonicalizationOptions {
+        mode: CanonicalizationMode::Canonical1_0,
+        ..CanonicalizationOptions::default()
+    }
+}
+
+/// The child elements with this local name, in any namespace.
+fn children(node: &Node, name: &str) -> Vec<Node> {
+    let mut children = node.get_child_elements();
+    children.retain(|child| child.get_name() == name);
+    children
+}
+
+fn child(parent: &mut Node, name: &str) -> Result<Node, Failed> {
+    parent.new_child(None, name).map_err(|_| Failed)
+}
+
+fn algorithm(parent: &mut Node, name: &str, uri: &str) -> Result<(), Failed> {
+    child(parent, name)?
+        .set_attribute("Algorithm", uri)
+        .map_err(|_| Failed)
+}
+
+fn text(parent: &mut Node, name: &str, content: &str) -> Result<(), Failed> {
+    child(parent, name)?
+        .append_text(content)
+        .map_err(|_| Failed)
+}
+
+/// Characters that are not visible or that change the direction of text.
+fn is_deceptive(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{AD}'
+                | '\u{61C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// One short line of visible text.
+fn form_name(text: &str) -> String {
+    let words: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|&character| !is_deceptive(character))
+        .collect();
+    match words.char_indices().nth(MAX_FORM_NAME_CHARS) {
+        Some((end, _)) => format!("{}…", &words[..end]),
+        None => words,
+    }
+}
+
+/// Keeps line breaks and tabs and makes other deceptive characters visible.
+fn visible(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for character in text.chars() {
+        if is_deceptive(character) && !matches!(character, '\n' | '\t') {
+            // Writing to a String cannot fail.
+            let _ = write!(result, "&#x{:X};", u32::from(character));
+        } else {
+            result.push(character);
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::LazyLock;
+
+    use proptest::prelude::*;
+    use steel_card::{Card, DocumentKind};
+    use steel_virtual_card::{Scenario, VirtualCard};
+
+    use super::*;
+
+    static CERTIFICATE: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let mut card = Card::new(VirtualCard::new(
+            DocumentKind::IdentityCard,
+            Scenario::Normal,
+        ));
+        card.certificates().unwrap().list.remove(0).der
+    });
+
+    /// What a verifier reads from the output is what was digested.
+    fn assert_digests_survive_serialization(bytes: &[u8]) {
+        let Ok(document) = Xml::parse(bytes) else {
+            return;
+        };
+        // A relative namespace has no canonical form.
+        let Ok(before) = document.canonical() else {
+            return;
+        };
+        let draft = document.prepare(&CERTIFICATE).unwrap();
+        let signed_info_digest = draft.digest;
+        let signed = draft.finish(&[0; 256]).unwrap();
+
+        let again = Xml::parse(&signed).unwrap();
+        let root = again.0.get_root_element().unwrap();
+        let mut signature = root.get_child_elements().pop().unwrap();
+        let mut signed_info = signature.get_child_elements().remove(0);
+        let canonical = signed_info.canonicalize(c14n()).unwrap();
+        assert_eq!(
+            <[u8; 32]>::from(Sha256::digest(&canonical)),
+            signed_info_digest
+        );
+        let digest = STANDARD.encode(Sha256::digest(&before));
+        assert!(canonical.contains(&format!("<DigestValue>{digest}</DigestValue>")));
+        signature.unlink();
+        assert_eq!(again.canonical().unwrap(), before);
+    }
+
+    fn purpose(xml: &str) -> Result<Purpose, Failed> {
+        Xml::parse(xml.as_bytes())?.purpose()
+    }
+
+    fn tax_form(name: &str) -> Purpose {
+        Purpose::TaxForm { name: name.into() }
+    }
+
+    #[test]
+    fn a_login_has_a_timestamp() {
+        let login = "<envelopaEPrijave><timestamp>1</timestamp></envelopaEPrijave>";
+        assert_eq!(purpose(login), Ok(Purpose::Login));
+        let namespaced = r#"<p:envelopaEPrijave xmlns:p="urn:p"><timestamp/></p:envelopaEPrijave>"#;
+        assert_eq!(purpose(namespaced), Ok(Purpose::Login));
+    }
+
+    #[test]
+    fn a_tax_form_has_its_path_as_the_name() {
+        let form = "<envelopaEPrijave><timestamp/><deklaracijaZaglavlje>\
+                    <xmlPath><![CDATA[PP-OPO]]></xmlPath></deklaracijaZaglavlje></envelopaEPrijave>";
+        assert_eq!(purpose(form), Ok(tax_form("PP-OPO")));
+    }
+
+    #[test]
+    fn another_document_is_unknown_and_shows_what_is_signed() {
+        for xml in [
+            "<other><timestamp/></other>",
+            "<envelopaEPrijave/>",
+            "<envelopaEPrijave><timestamp/><timestamp/></envelopaEPrijave>",
+            "<envelopaEPrijave><timestamp/><deklaracijaZaglavlje/></envelopaEPrijave>",
+            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath> </xmlPath></deklaracijaZaglavlje></envelopaEPrijave>",
+            "<a><envelopaEPrijave><timestamp/></envelopaEPrijave></a>",
+        ] {
+            assert!(matches!(purpose(xml), Ok(Purpose::Unknown { .. })), "{xml}");
+        }
+        let shown = purpose("<a b='2' a='1'><!-- hidden -->x&#x202E;y\n\t&#13;</a>");
+        let xml = "<a a=\"1\" b=\"2\">x&#x202E;y\n\t&#xD;</a>".to_owned();
+        assert_eq!(shown, Ok(Purpose::Unknown { xml }));
+    }
+
+    #[test]
+    fn two_form_names_are_ambiguous() {
+        for xml in [
+            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath>A</xmlPath><xmlPath>B</xmlPath>\
+             </deklaracijaZaglavlje></envelopaEPrijave>",
+            "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath>A</xmlPath></deklaracijaZaglavlje>\
+             <deklaracijaZaglavlje><xmlPath>B</xmlPath></deklaracijaZaglavlje></envelopaEPrijave>",
+        ] {
+            assert_eq!(purpose(xml), Err(Failed), "{xml}");
+        }
+    }
+
+    #[test]
+    fn a_form_name_cannot_deceive() {
+        let dirty = " PP\u{202E}\u{200B}\u{2066}-OPO\r\n\tnew\u{2028}line\u{7F} ";
+        assert_eq!(form_name(dirty), "PP-OPO new line");
+        let long = "Ж".repeat(500);
+        assert_eq!(form_name(&long), format!("{}…", "Ж".repeat(100)));
+    }
+
+    #[test]
+    fn unsafe_documents_are_refused() {
+        let entity = r#"<!DOCTYPE a [<!ENTITY e SYSTEM "file:///etc/hostname">]><a>&e;</a>"#;
+        for xml in [
+            entity.as_bytes(),
+            b"<!DOCTYPE a><a/>",
+            b"",
+            b"text",
+            b"<a>",
+            b"<a></b>",
+            b"<a>&undefined;</a>",
+            b"<p:a/>",
+            b"<a>\0</a>",
+            b"<a>\xFF</a>",
+            b"<a/><b/>",
+        ] {
+            assert!(Xml::parse(xml).is_err(), "{}", String::from_utf8_lossy(xml));
+        }
+        let large = format!("<a>{}</a>", " ".repeat(MAX_XML_BYTES));
+        assert!(Xml::parse(large.as_bytes()).is_err());
+        let deep = format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000));
+        assert!(Xml::parse(deep.as_bytes()).is_err());
+    }
+
+    /// Another encoding could hide a DOCTYPE from the check.
+    #[test]
+    fn the_declared_encoding_does_not_change_how_the_bytes_are_read() {
+        let utf7 = b"<?xml version=\"1.0\" encoding=\"UTF-7\"?>+ADw-!DOCTYPE a+AD4-<a/>";
+        assert!(Xml::parse(utf7).is_err());
+        let latin = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>ć</a>";
+        let Ok(Purpose::Unknown { xml }) = purpose(latin) else {
+            panic!("the document parses");
+        };
+        assert_eq!(xml, "<a>ć</a>");
+    }
+
+    #[test]
+    fn base64_is_lenient() {
+        for text in ["PGEvPg==", "PGEvPg", "PGEv\r\n Pg="] {
+            assert_eq!(decode_base64(text), Ok(b"<a/>".to_vec()), "{text:?}");
+        }
+        assert_eq!(decode_base64("not base64!"), Err(Failed));
+        assert_eq!(encode_base64(b"<a/>"), "PGEvPg");
+    }
+
+    proptest! {
+        #[test]
+        fn never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
+            let _ = decode_base64(&String::from_utf8_lossy(&bytes));
+            if let Ok(xml) = Xml::parse(&bytes) {
+                let _ = xml.purpose();
+                let _ = xml.prepare(&bytes);
+            }
+        }
+
+        #[test]
+        fn markup_never_panics(
+            parts in proptest::collection::vec(
+                proptest::sample::select(vec![
+                    "<envelopaEPrijave>", "</envelopaEPrijave>", "<deklaracijaZaglavlje>",
+                    "</deklaracijaZaglavlje>", "<xmlPath>", "</xmlPath>", "<timestamp/>",
+                    "<a xmlns='urn:a'>", "</a>", "<p:b xmlns:p='r'/>", "<!--c-->", "<?pi d?>",
+                    "<![CDATA[", "]]>", "&amp;", "&#13;", "&x;", "\r\n", "ć", "\u{202E}",
+                    " xml:lang='sr'", "<?xml version='1.1'?>",
+                ]),
+                0..12,
+            )
+        ) {
+            let text = parts.concat();
+            if let Ok(xml) = Xml::parse(text.as_bytes()) {
+                let _ = xml.purpose();
+            }
+            assert_digests_survive_serialization(text.as_bytes());
+        }
+
+        /// Text and attribute values with the characters that a serializer
+        /// could change.
+        #[test]
+        fn any_content_keeps_its_digests(
+            text in "[ -~\t\n\r\u{85}\u{A0}\u{2028}ćЖ\u{1F600}]{0,40}",
+            value in "[ -~\t\n\r\u{85}\u{A0}\u{2028}ćЖ\u{1F600}]{0,40}",
+        ) {
+            let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+            // As references the white space stays, and as characters the
+            // parser normalizes it. Both forms must work.
+            let references = |s: &str| {
+                escape(s).replace('\r', "&#13;").replace('\n', "&#10;").replace('\t', "&#9;")
+            };
+            for (text, value) in [(escape(&text), escape(&value)), (references(&text), references(&value))] {
+                let text = text.replace('>', "&gt;");
+                assert_digests_survive_serialization(format!("<r a=\"{value}\">{text}<e/></r>").as_bytes());
+            }
+        }
+    }
+}

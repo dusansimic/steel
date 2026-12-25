@@ -33,8 +33,21 @@ Used in `crates/steel-card` and `crates/steel-virtual-card`: notes about the
 behaviour of the card (change of the PIN, no selection between the PIN check and
 the signature).
 
+Used in `crates/steel-bridge`: the SmartBox messages and codes, the form of the
+XML signature, and the text form of certificate names with one test case.
+
 ```
 Copyright (c) 2026 Vladimir Babić
+```
+
+## epoxy
+
+<https://github.com/semyon2105/epoxy>, MIT License.
+
+Used in `crates/steel-bridge`: how to tell a login from a tax form.
+
+```
+Copyright (c) 2026 Semyon Ivanov
 ```
 
 ## srb-id-pkcs11
