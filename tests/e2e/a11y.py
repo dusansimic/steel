@@ -132,6 +132,9 @@ class Window:
     def press(self, keys):
         """Types a key combination into the window, as xdotool writes it."""
         self._xdotool("key", keys)
+        # A window that closes at the key press can lose the release. The X server
+        # then repeats the key in the next window.
+        subprocess.run(["xdotool", "keyup", keys], check=True, timeout=TIMEOUT)
 
     def type(self, text):
         """Types text into the widget with the focus, as a person does."""

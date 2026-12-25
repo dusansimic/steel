@@ -70,7 +70,7 @@ pub fn application(
         }
         let window = Window::new(application, start());
         window.set_browser_support(BrowserSupport::of_the_user());
-        if flatpak_without_card_service() {
+        if in_flatpak() {
             window.require_restart_for_service();
         }
         window.start_bridge(Config {
@@ -82,9 +82,11 @@ pub fn application(
     application
 }
 
-/// The sandbox gets the socket of the card service only at its start.
-fn flatpak_without_card_service() -> bool {
-    Path::new("/.flatpak-info").exists() && !Path::new("/run/pcscd/pcscd.comm").exists()
+/// The sandbox gets the socket of the card service only at its start. When the
+/// service starts later or again, it has a new socket, and Steel needs a new
+/// sandbox.
+fn in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
 }
 
 fn add_actions(application: &adw::Application) {

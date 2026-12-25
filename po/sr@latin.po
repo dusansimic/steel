@@ -931,8 +931,8 @@ msgid "Could Not Install Browser Support"
 msgstr "Podrška za pregledač nije instalirana"
 
 #: app/src/browser.rs
-msgid "Steel did not write {file}, or cannot read it. If you replace the file, its settings are lost."
-msgstr "Datoteku {file} nije upisao Steel ili ona ne može da se pročita. Ako je zamenite, njena podešavanja će biti izgubljena."
+msgid "Steel did not write {file}, or someone changed it. If you replace the file, its settings are lost."
+msgstr "Datoteku {file} nije upisao Steel ili ju je neko izmenio. Ako je zamenite, njena podešavanja će biti izgubljena."
 
 #: app/src/browser.rs
 msgid "Replace the File?"
@@ -975,8 +975,8 @@ msgid "Choose “Qualified certificate” on the Page"
 msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
 
 #: app/src/portals.rs
-msgid "Then choose your login certificate and type your PIN."
-msgstr "Zatim izaberite sertifikat za prijavu i unesite PIN."
+msgid "Then choose your login certificate and type your PIN. Firefox asks for the PIN first and calls it a password."
+msgstr "Zatim izaberite sertifikat za prijavu i unesite PIN. Firefox prvo traži PIN i naziva ga lozinkom."
 
 #: app/src/portals.rs
 msgid "Restart the Browser"
@@ -1023,8 +1023,8 @@ msgid "If the browser shows no certificate, close it and run one command in a te
 msgstr "Ako pregledač ne prikaže sertifikat, zatvorite ga i pokrenite jednu naredbu u terminalu. Program modutil je u paketu nss-tools ili libnss3-tools."
 
 #: app/src/sign_in_page.rs
-msgid "Firefox and Chromium can use your card"
-msgstr "Firefox i Chromium mogu da koriste vašu karticu"
+msgid "The module is installed. See eUprava Help if your browser does not find the card."
+msgstr "Modul je instaliran. Ako pregledač ne pronalazi karticu, pogledajte pomoć za eUpravu."
 
 #: app/src/sign_in_page.rs
 msgid "Installed"

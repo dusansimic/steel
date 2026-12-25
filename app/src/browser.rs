@@ -152,7 +152,7 @@ fn install(window: &Window, replace_foreign: bool) -> bool {
 
 fn ask_to_replace(window: &Window, support: &BrowserSupport) {
     let body = gettext(
-        "Steel did not write {file}, or cannot read it. If you replace the file, its settings are lost.",
+        "Steel did not write {file}, or someone changed it. If you replace the file, its settings are lost.",
     )
     .replace("{file}", &support.short(&support.config()));
     let dialog = adw::AlertDialog::new(Some(&gettext("Replace the File?")), Some(&body));

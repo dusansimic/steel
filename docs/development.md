@@ -82,12 +82,12 @@ The browser loads the PKCS#11 module, so Steel only installs it.
 
 In the Flatpak, these are the directories of the host (`HOST_XDG_DATA_HOME` and
 `HOST_XDG_CONFIG_HOME`, or the defaults). The first line of `steel.module` shows
-that Steel wrote it. Steel does not replace or delete a file without this line
-on its own. A new module replaces the old file, so a browser that loaded the old
+that Steel wrote it. Steel does not delete a file without this line, and asks
+before it replaces a file that is not as Steel wrote it. A new module replaces the old file, so a browser that loaded the old
 one keeps it.
 
-Meson installs the module into `LIBDIR/steel/` when `mise run module` built it,
-and Steel finds it there. Without it, a development build cannot install the
+Meson installs the module into `LIBDIR/steel/`, and Steel finds it there. Run
+`mise run module` before `meson setup`, or use `--reconfigure` after it. Without it, a development build cannot install the
 support. A debug build takes the file that `STEEL_MODULE_SOURCE` names instead.
 
 The interface tests use a new home directory for each test, and a fake browser

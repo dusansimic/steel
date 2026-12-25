@@ -1,6 +1,9 @@
 //! The browser support: the status row, its dialogs and the help page. Each
 //! test has its own home directory in a temporary directory.
 
+// The test modules take the helpers of their parent.
+#![allow(clippy::wildcard_imports)]
+
 use std::fs;
 
 use steel::{BrowserStatus, BrowserSupport};

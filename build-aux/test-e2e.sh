@@ -30,14 +30,20 @@ session() {
 }
 
 # A filter in the arguments, as `-k e9`, can leave one of the two runs without a
-# test. pytest then ends with the status 5.
-filtered=$#
+# test, but not both. pytest then ends with the status 5.
+status=0
+empty=0
 run() {
-    "$@" || { [[ $? == 5 && $filtered != 0 ]]; }
+    local code=0
+    "$@" || code=$?
+    case $code in
+        0) ;;
+        5) empty=$((empty + 1)) ;;
+        *) status=1 ;;
+    esac
 }
 
-status=0
-run session 480x720x24 tests/e2e "$@" || status=1
+run session 480x720x24 tests/e2e "$@"
 
 # E9: p11-kit ignores the module files of root, so this scenario runs as the
 # user nobody, with a copy of the files that this user can read.
@@ -45,7 +51,7 @@ e9=$(mktemp -d)
 pcscd=
 # shellcheck disable=SC2329 # The trap calls it.
 cleanup() {
-    [[ -z $pcscd ]] || kill "$pcscd"
+    [[ -z $pcscd ]] || kill "$pcscd" || true
     cp -R "$e9/output/." "$STEEL_E2E_OUTPUT"
     rm -rf "$e9"
 }
@@ -58,11 +64,15 @@ chown nobody "$e9/output" "$e9/home"
 pcscd --foreground --disable-polkit >"$STEEL_E2E_OUTPUT/pcscd-e9.log" 2>&1 &
 pcscd=$!
 export -f session
-(
-    cd "$e9"
-    export HOME=$e9/home STEEL_BIN=$e9/steel STEEL_VCARD_BIN=$e9/steel-vcard \
-        STEEL_MODULE_SOURCE=$e9/libsrb-id-pkcs11.so STEEL_E2E_OUTPUT=$e9/output
-    run setpriv --reuid=nobody --regid=nobody --clear-groups \
-        bash -c 'session "$@"' session 1000x800x24 tests/e9_euprava.py "$@"
-) || status=1
+run env -C "$e9" \
+    HOME="$e9/home" STEEL_BIN="$e9/steel" STEEL_VCARD_BIN="$e9/steel-vcard" \
+    STEEL_MODULE_SOURCE="$e9/libsrb-id-pkcs11.so" STEEL_E2E_OUTPUT="$e9/output" \
+    setpriv --reuid=nobody --regid=nobody --clear-groups \
+    bash -c 'session "$@"' session 1000x800x24 tests/e9_euprava.py "$@"
+
+# Without a filter, each run must have a test.
+if ((empty > ($# ? 1 : 0))); then
+    echo "A run found no test." >&2
+    status=1
+fi
 exit "$status"

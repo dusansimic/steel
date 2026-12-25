@@ -36,7 +36,7 @@ pub(crate) fn euprava_help(module: &Path) -> adw::Dialog {
         &[
             (
                 gettext("Choose “Qualified certificate” on the Page"),
-                gettext("Then choose your login certificate and type your PIN."),
+                gettext("Then choose your login certificate and type your PIN. Firefox asks for the PIN first and calls it a password."),
             ),
             (
                 gettext("Restart the Browser"),
@@ -165,7 +165,7 @@ const CHROMIUM_COMMAND: &str = r#"db="$HOME/.pki/nssdb"; [ -d "$db" ] || db="${X
 
 /// Each profile of Firefox has its own certificates. Firefox 147 and newer
 /// makes new profiles in `~/.config`.
-const FIREFOX_COMMAND: &str = r#"for db in "$HOME"/.mozilla/firefox/*/cert9.db "$HOME"/.config/mozilla/firefox/*/cert9.db; do [ -f "$db" ] && modutil -force -dbdir "sql:${db%/cert9.db}" -add Steel -libfile "$1"; done"#;
+const FIREFOX_COMMAND: &str = r#"found=; failed=0; for db in "$HOME"/.mozilla/firefox/*/cert9.db "${XDG_CONFIG_HOME:-$HOME/.config}"/mozilla/firefox/*/cert9.db; do [ -f "$db" ] || continue; found=1; modutil -force -dbdir "sql:${db%/cert9.db}" -add Steel -libfile "$1" || failed=1; done; [ "$found" ] || { echo "No Firefox profile found" >&2; exit 1; }; exit "$failed""#;
 
 fn dialog(title: &str, page: &adw::PreferencesPage, height: i32) -> adw::Dialog {
     let toolbar = adw::ToolbarView::new();

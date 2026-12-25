@@ -121,7 +121,9 @@ impl SignInPage {
         let imp = self.imp();
         let (subtitle, state, level, button) = match status {
             BrowserStatus::Installed => (
-                gettext("Firefox and Chromium can use your card"),
+                gettext(
+                    "The module is installed. See eUprava Help if your browser does not find the card.",
+                ),
                 gettext("Installed"),
                 Level::Good,
                 None,

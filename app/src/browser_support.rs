@@ -42,8 +42,8 @@ pub enum Status {
 
 #[derive(Debug)]
 pub enum InstallError {
-    /// The p11-kit file is not from Steel. Only the user can permit to replace
-    /// it.
+    /// The p11-kit file is not from Steel, or someone changed it. Only the user
+    /// can permit to replace it.
     Foreign,
     /// A file operation failed at this path.
     Io(PathBuf, io::Error),
@@ -176,16 +176,18 @@ impl BrowserSupport {
         matches!(self.read_config(), Config::Steel(_)) || self.library().exists()
     }
 
-    /// Writes the module and then the p11-kit file, so that the file never
-    /// names a module that is not there. Each file appears in one step, so a
-    /// browser that has the old module loaded keeps it.
+    /// Writes both files under other names first, so that a full disk or a
+    /// directory without permission changes nothing. Then the module and after
+    /// it the p11-kit file appear in one step each. So the p11-kit file never
+    /// names a module that is not there, and a browser that has the old module
+    /// loaded keeps it.
     ///
     /// # Errors
     ///
     /// [`InstallError::Foreign`] without `replace_foreign` when the p11-kit
-    /// file is not from Steel. Then Steel writes nothing.
+    /// file is not as Steel wrote it. Then Steel writes nothing.
     pub fn install(&self, replace_foreign: bool) -> Result<(), InstallError> {
-        if !replace_foreign && matches!(self.read_config(), Config::Foreign) {
+        if !replace_foreign && self.status() == Status::NeedsAttention {
             return Err(InstallError::Foreign);
         }
         let library = self.library();
@@ -201,8 +203,10 @@ impl BrowserSupport {
             .source()
             .ok_or_else(|| at(&library)(ErrorKind::NotFound.into()))?;
         let module = fs::read(source).map_err(at(source))?;
-        write(&library, &module, 0o755).map_err(at(&library))?;
-        write(&config, text.as_bytes(), 0o644).map_err(at(&config))
+        let new_library = NewFile::write(&library, &module, 0o755).map_err(at(&library))?;
+        let new_config = NewFile::write(&config, text.as_bytes(), 0o644).map_err(at(&config))?;
+        new_library.publish().map_err(at(&library))?;
+        new_config.publish().map_err(at(&config))
     }
 
     /// Deletes the files that Steel wrote: first the p11-kit file, then the
@@ -251,8 +255,7 @@ fn same_content(first: &Path, second: &Path) -> bool {
         && matches!((fs::read(first), fs::read(second)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// The file that becomes `path`. p11-kit needs the suffix `.module`, so it does
-/// not take this file for a module file.
+/// The file that becomes `path`.
 fn temporary(path: &Path) -> PathBuf {
     let mut name = OsString::from(".");
     name.push(path.file_name().unwrap_or_default());
@@ -260,34 +263,47 @@ fn temporary(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Writes a new file next to `path` and renames it to `path`.
-fn write(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    let new = temporary(path);
-    // A stop of Steel can leave it.
-    match fs::remove_file(&new) {
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    let written = (|| {
+/// A complete file next to `path` that is not in use yet.
+struct NewFile<'a> {
+    path: &'a Path,
+    new: PathBuf,
+}
+
+impl<'a> NewFile<'a> {
+    fn write(path: &'a Path, content: &[u8], mode: u32) -> io::Result<Self> {
+        if let Some(directory) = path.parent() {
+            fs::create_dir_all(directory)?;
+        }
+        let new = temporary(path);
+        // A stop of Steel can leave it.
+        match fs::remove_file(&new) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(mode)
             .open(&new)?;
+        // From here, an error deletes the file.
+        let written = Self { path, new };
         file.write_all(content)?;
         // The umask of the user must not take the permissions away.
         file.set_permissions(Permissions::from_mode(mode))?;
         file.sync_all()?;
-        fs::rename(&new, path)
-    })();
-    if written.is_err() {
-        // The error of the write is the one to show.
-        let _ = fs::remove_file(&new);
+        Ok(written)
     }
-    written
+
+    fn publish(self) -> io::Result<()> {
+        fs::rename(&self.new, self.path)
+    }
+}
+
+impl Drop for NewFile<'_> {
+    fn drop(&mut self) {
+        // It is not there after `publish`.
+        let _ = fs::remove_file(&self.new);
+    }
 }
 
 #[cfg(test)]
@@ -452,8 +468,9 @@ mod tests {
         let text = fs::read_to_string(support.config()).unwrap();
         fs::write(support.config(), text.replace(".so", ".old")).unwrap();
         assert_eq!(support.status(), Status::NeedsAttention);
-        // It has the line of Steel, so Steel wrote it.
-        support.install(false).unwrap();
+        // It has the line of Steel, but the changes are of the user.
+        assert!(matches!(support.install(false), Err(InstallError::Foreign)));
+        support.install(true).unwrap();
         assert_eq!(support.status(), Status::Installed);
     }
 
@@ -478,7 +495,9 @@ mod tests {
         let home = Home::new("interrupted");
         let support = &home.support;
         // Only the module, and half of the p11-kit file.
-        write(&support.library(), b"module 1", 0o755).unwrap();
+        let library = support.library();
+        fs::create_dir_all(library.parent().unwrap()).unwrap();
+        fs::write(&library, "module 1").unwrap();
         fs::create_dir_all(support.config().parent().unwrap()).unwrap();
         fs::write(temporary(&support.config()), "# Writ").unwrap();
         fs::write(temporary(&support.library()), "half").unwrap();
@@ -495,6 +514,19 @@ mod tests {
         assert_eq!(home.files(), [""; 0]);
     }
 
+    fn install_as_nobody(support: &BrowserSupport) -> Result<(), InstallError> {
+        let support = support.clone();
+        std::thread::spawn(move || {
+            // Root writes into each directory. So this thread becomes another
+            // user. Without root, this fails and is not necessary.
+            let nobody = Uid::from_raw(65534);
+            let _ = set_thread_res_uid(nobody, nobody, nobody);
+            support.install(false)
+        })
+        .join()
+        .unwrap()
+    }
+
     #[test]
     fn no_permission_to_write_gives_an_error_and_no_p11_kit_file() {
         let home = Home::new("permission");
@@ -502,16 +534,7 @@ mod tests {
         let directory = support.library().parent().unwrap().to_owned();
         fs::create_dir_all(&directory).unwrap();
         fs::set_permissions(&directory, Permissions::from_mode(0o500)).unwrap();
-        let other = support.clone();
-        let result = std::thread::spawn(move || {
-            // Root writes into each directory. So this thread becomes another
-            // user. Without root, this fails and is not necessary.
-            let nobody = Uid::from_raw(65534);
-            let _ = set_thread_res_uid(nobody, nobody, nobody);
-            other.install(false)
-        })
-        .join()
-        .unwrap();
+        let result = install_as_nobody(support);
         fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
         assert!(
             matches!(&result, Err(InstallError::Io(path, error))
@@ -520,6 +543,29 @@ mod tests {
         );
         assert_eq!(home.files(), [""; 0]);
         assert_eq!(support.status(), Status::NotInstalled);
+    }
+
+    #[test]
+    fn a_failed_update_keeps_the_old_module() {
+        let home = Home::new("failed-update");
+        let support = &home.support;
+        support.install(false).unwrap();
+        home.new_build();
+        let mode = |path: PathBuf, mode| {
+            fs::set_permissions(path.parent().unwrap(), Permissions::from_mode(mode)).unwrap();
+        };
+        // Only the directory of the p11-kit file permits no new file.
+        mode(support.library(), 0o777);
+        mode(support.config(), 0o555);
+        let result = install_as_nobody(support);
+        mode(support.config(), 0o755);
+        assert!(
+            matches!(&result, Err(InstallError::Io(path, _)) if *path == support.config()),
+            "{result:?}"
+        );
+        assert_eq!(home.files(), [CONFIG, MODULE]);
+        assert_eq!(fs::read(support.library()).unwrap(), b"module 1");
+        assert_eq!(support.status(), Status::UpdateAvailable);
     }
 
     #[test]

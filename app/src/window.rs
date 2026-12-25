@@ -188,8 +188,7 @@ impl Window {
         self.imp().sign_in_page.show_browser(status, can_remove);
     }
 
-    /// The Flatpak started without the card service, and gets it only at the
-    /// next start.
+    /// The Flatpak gets the card service only at its start.
     pub fn require_restart_for_service(&self) {
         self.imp().card_page.require_restart_for_service();
     }
