@@ -1,0 +1,27 @@
+[package]
+name = "steel-bridge"
+description = "ePorezi bridge: the SmartBox WebSocket protocol and the XML signature."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+base64.workspace = true
+libxml.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tungstenite.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+steel-card.workspace = true
+steel-virtual-card.workspace = true
+
+[lints]
+workspace = true
