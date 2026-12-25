@@ -252,6 +252,8 @@ impl Reader {
 struct Tracker {
     /// `None` before the first snapshot and while the service does not answer.
     readers: Option<Vec<Reader>>,
+    /// The readers that had a card when the service stopped.
+    lost: Vec<Reader>,
     unavailable: bool,
 }
 
@@ -263,13 +265,25 @@ impl Tracker {
     }
 
     fn service_unavailable(&mut self) -> Option<ReaderEvent> {
-        self.readers = None;
+        if let Some(mut readers) = self.readers.take() {
+            readers.retain(|reader| reader.present);
+            self.lost = readers;
+        }
         (!std::mem::replace(&mut self.unavailable, true)).then_some(ReaderEvent::ServiceUnavailable)
     }
 
     fn readers(&mut self, now: Vec<Reader>) -> Vec<ReaderEvent> {
         self.unavailable = false;
-        let events = changes(self.readers.as_deref(), &now);
+        // A reader that went away with its card while the service did not run. The
+        // other readers get an event as new ones.
+        let mut events: Vec<_> = std::mem::take(&mut self.lost)
+            .iter()
+            .filter(|old| now.iter().all(|reader| reader.name != old.name))
+            .map(|old| ReaderEvent::CardRemoved {
+                reader: old.label(),
+            })
+            .collect();
+        events.extend(changes(self.readers.as_deref(), &now));
         self.readers = Some(now);
         events
     }
@@ -390,7 +404,36 @@ mod tests {
             [CardInserted { reader: a() }]
         );
         assert_eq!(tracker.service_unavailable(), Some(ServiceUnavailable));
-        assert_eq!(tracker.readers(vec![]), [NoReader]);
+        assert_eq!(tracker.service_unavailable(), None);
+        assert_eq!(
+            tracker.readers(vec![]),
+            [CardRemoved { reader: a() }, NoReader]
+        );
+    }
+
+    #[test]
+    fn reader_pulled_out_while_the_service_does_not_run() {
+        let mut tracker = Tracker::default();
+        let other = || reader("B", true, 1);
+        tracker.readers(vec![reader("A", true, 1), other(), reader("C", false, 0)]);
+        tracker.service_unavailable();
+        assert_eq!(
+            tracker.readers(vec![other()]),
+            [
+                CardRemoved { reader: a() },
+                CardInserted {
+                    reader: "B".to_owned()
+                }
+            ]
+        );
+        // The removal is reported one time.
+        tracker.service_unavailable();
+        assert_eq!(
+            tracker.readers(vec![other()]),
+            [CardInserted {
+                reader: "B".to_owned()
+            }]
+        );
     }
 
     /// Works with and without a running PC/SC service.

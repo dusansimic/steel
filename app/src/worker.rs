@@ -62,6 +62,9 @@ enum Job {
 struct Board {
     /// The readers with a card, the newest last. The last one is on the screen.
     cards: Vec<(String, Insertion)>,
+    /// The readers that had a card when the service stopped, until the service
+    /// runs again and tells what is in them.
+    lost: Vec<String>,
     insertions: u64,
     updates: async_channel::Sender<Update>,
     /// The PIN dialog that waits, and the card that it is about.
@@ -122,15 +125,20 @@ impl Board {
     }
 
     fn hold(&mut self, reader: &str, unreset: async_channel::Sender<()>) {
-        if self.cards.iter().any(|(name, _)| name == reader) {
+        let lost = self.lost.iter().any(|name| name == reader);
+        if lost {
+            let _ = unreset.try_send(());
+        }
+        if lost || self.cards.iter().any(|(name, _)| name == reader) {
             self.unreset.push((reader.to_owned(), unreset));
         }
     }
 
     /// The card of `reader` left it, or of all readers with `None`.
     fn left(&mut self, reader: Option<&str>) {
-        self.unreset
-            .retain(|(name, _)| reader.is_some_and(|reader| name != reader));
+        let stays = |name: &String| reader.is_some_and(|reader| name != reader);
+        self.unreset.retain(|(name, _)| stays(name));
+        self.lost.retain(stays);
     }
 
     /// Returns the card work to do now, if there is some.
@@ -141,7 +149,7 @@ impl Board {
                 for (_, unreset) in &self.unreset {
                     let _ = unreset.try_send(());
                 }
-                self.cards.clear();
+                self.lost = self.cards.drain(..).map(|(name, _)| name).collect();
                 self.show(State::ServiceUnavailable);
                 None
             }
@@ -161,6 +169,7 @@ impl Board {
             // After a stop of the service, this can be the card from before. A
             // new card comes after `CardRemoved`.
             Message::Reader(ReaderEvent::CardInserted { reader }) => {
+                self.lost.retain(|name| *name != reader);
                 self.cards.retain(|(name, _)| *name != reader);
                 self.insertions += 1;
                 self.cards.push((reader, Insertion(self.insertions)));
@@ -293,6 +302,7 @@ pub fn spawn<T: Transport>(
     let (updates, states) = async_channel::unbounded();
     let board = Arc::new(Mutex::new(Board {
         cards: Vec::new(),
+        lost: Vec::new(),
         insertions: 0,
         updates,
         watch: None,
@@ -796,7 +806,19 @@ mod tests {
         // The service stops and starts again, with the same card in the reader.
         worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
         assert_eq!(left.try_recv(), Ok(()));
+        // The reset fails because the service stopped.
+        let late = held(A);
+        assert_eq!(late.try_recv(), Ok(()));
+        assert!(held(B).is_closed());
         worker.send(inserted(A));
+        assert!(!left.is_closed() && !late.is_closed());
+        worker.send(removed(A));
+        assert!(left.is_closed() && late.is_closed());
+        // The reader leaves while the service does not run.
+        worker.send(inserted(A));
+        worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
+        let left = held(A);
+        worker.send(inserted(B));
         assert!(!left.is_closed());
         worker.send(removed(A));
         assert!(left.is_closed());
@@ -879,6 +901,7 @@ mod tests {
         let (updates, states) = async_channel::unbounded();
         let mut board = Board {
             cards: Vec::new(),
+            lost: Vec::new(),
             insertions: 0,
             updates,
             watch: None,
