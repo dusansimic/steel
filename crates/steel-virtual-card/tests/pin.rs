@@ -2,6 +2,7 @@
 //! attempts of a real card.
 
 mod common;
+mod recorded;
 mod tamper;
 
 use rsa::pkcs1v15::{Signature, VerifyingKey};
@@ -12,7 +13,8 @@ use steel_card::{Card, Certificate, DocumentKind, Error, KeyId, LastAttempt, Pin
 use steel_virtual_card::{PIN, Received, Scenario, VirtualCard};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
-use common::{bytes, commands};
+use common::bytes;
+use recorded::commands;
 use tamper::Tamper;
 
 use LastAttempt::{Confirmed, Refuse};
@@ -142,7 +144,7 @@ fn signatures_of_both_keys_verify() {
             card = card.with_t0();
         }
         let mut reader = Card::new(&mut card);
-        let certificates = reader.certificates().unwrap();
+        let certificates = reader.certificates().unwrap().list;
         for certificate in &certificates {
             let signature = reader
                 .sign_sha256(certificate.key.unwrap(), &digest, &pin(PIN), Refuse)
@@ -368,4 +370,114 @@ fn debug_output_hides_the_pin() {
     let text = format!("{:?}", card.received());
     assert!(text.contains("00200080+9"));
     assert!(!text.contains("31323334"));
+}
+
+/// A card where another program entered the PIN and the login is still active.
+fn logged_in_elsewhere(scenario: Scenario) -> VirtualCard {
+    let mut card = virtual_card(scenario);
+    for command in [SELECT, VERIFY] {
+        let answer = card.process(&bytes(command)).unwrap();
+        assert_eq!(answer, [0x90, 0x00]);
+    }
+    assert!(card.is_verified());
+    card
+}
+
+#[test]
+fn attempts_left_keeps_the_login_of_another_program() {
+    let mut card = logged_in_elsewhere(Scenario::LoginSurvivesSelection);
+    assert!(matches!(
+        Card::new(&mut card).attempts_left(),
+        Err(Error::AlreadyVerified)
+    ));
+    assert!(card.is_verified());
+    assert_eq!(card.resets(), 0);
+}
+
+#[test]
+fn the_pin_is_checked_during_the_login_of_another_program() {
+    for action in ACTIONS {
+        let mut card = plain(logged_in_elsewhere(Scenario::LoginSurvivesSelection));
+        assert!(
+            matches!(
+                run(&mut card, action, "9999", Refuse),
+                Err(Error::WrongPin { attempts_left: 2 })
+            ),
+            "{action:?}"
+        );
+        // One reset before the PIN and one at the end.
+        assert_eq!(card.card.resets(), 2, "{action:?}");
+        assert_eq!(pin_commands(&card.sent), 1, "{action:?}");
+
+        let mut card = plain(logged_in_elsewhere(Scenario::LoginSurvivesSelection));
+        run(&mut card, action, PIN, Refuse).unwrap();
+        assert!(!card.card.is_verified());
+    }
+}
+
+#[test]
+fn a_card_that_stays_verified_gets_no_pin() {
+    for action in ACTIONS {
+        let mut card = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
+            (command == [0x00, 0x20, 0x00, 0x80]).then(|| Ok(vec![0x90, 0x00]))
+        });
+        assert!(matches!(
+            run(&mut card, action, PIN, Confirmed),
+            Err(Error::AlreadyVerified)
+        ));
+        assert_eq!(pin_commands(&card.sent), 0, "{action:?}");
+    }
+}
+
+#[test]
+fn a_count_above_three_is_an_error() {
+    for action in ACTIONS {
+        // As the answer to the state query.
+        let mut card = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
+            (command == [0x00, 0x20, 0x00, 0x80]).then(|| Ok(vec![0x63, 0xC4]))
+        });
+        assert!(matches!(
+            run(&mut card, action, PIN, Confirmed),
+            Err(Error::Status { status: 0x63C4, .. })
+        ));
+        assert_eq!(pin_commands(&card.sent), 0, "{action:?}");
+
+        // As the answer to the PIN.
+        let mut card = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
+            Received(command.to_vec())
+                .carries_pin()
+                .then(|| Ok(vec![0x63, 0xCF]))
+        });
+        assert!(matches!(
+            run(&mut card, action, PIN, Refuse),
+            Err(Error::Status { status: 0x63CF, .. })
+        ));
+    }
+}
+
+#[test]
+fn a_failed_reset_is_an_error() {
+    for action in ACTIONS {
+        let mut card = plain(virtual_card(Scenario::Normal));
+        card.end_error = Some(Error::ResetFailed);
+        assert!(matches!(
+            run(&mut card, action, PIN, Refuse),
+            Err(Error::ResetFailed)
+        ));
+        // The PIN operation ran one time and is not repeated.
+        let expected = if matches!(action, Action::Change) {
+            2
+        } else {
+            1
+        };
+        assert_eq!(pin_commands(&card.sent), expected, "{action:?}");
+
+        // The error of the operation stays the main error.
+        let mut card = plain(virtual_card(Scenario::Normal));
+        card.end_error = Some(Error::ResetFailed);
+        assert!(matches!(
+            run(&mut card, action, "9999", Refuse),
+            Err(Error::WrongPin { .. })
+        ));
+    }
 }

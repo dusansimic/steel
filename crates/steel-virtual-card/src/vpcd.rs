@@ -7,6 +7,8 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::{Mutex, PoisonError};
 
+use zeroize::Zeroizing;
+
 use crate::{Received, VirtualCard};
 
 pub const DEFAULT_ADDRESS: &str = "127.0.0.1:35963";
@@ -17,11 +19,12 @@ const RESET: u8 = 2;
 const GET_ATR: u8 = 4;
 
 /// Answers `vpcd` until the connection closes or the card leaves the reader.
-/// `on_command` gets each command that the card received.
+/// `on_command` gets each command that the card received, with the status word
+/// of the answer.
 pub fn serve(
     mut stream: impl Read + Write,
     card: &Mutex<VirtualCard>,
-    on_command: &mut dyn FnMut(&Received),
+    on_command: &mut dyn FnMut(&Received, u16),
 ) -> io::Result<()> {
     loop {
         let message = match read_message(&mut stream) {
@@ -41,8 +44,10 @@ pub fn serve(
                 let Some(response) = card.process(&message) else {
                     return Ok(());
                 };
-                if let Some(command) = card.received().last() {
-                    on_command(command);
+                if let (Some(command), Some(&status)) =
+                    (card.received().last(), response.last_chunk())
+                {
+                    on_command(command, u16::from_be_bytes(status));
                 }
                 Some(response)
             }
@@ -54,10 +59,11 @@ pub fn serve(
     }
 }
 
-fn read_message(stream: &mut impl Read) -> io::Result<Vec<u8>> {
+/// A message can contain a test PIN.
+fn read_message(stream: &mut impl Read) -> io::Result<Zeroizing<Vec<u8>>> {
     let mut length = [0; 2];
     stream.read_exact(&mut length)?;
-    let mut message = vec![0; usize::from(u16::from_be_bytes(length))];
+    let mut message = Zeroizing::new(vec![0; usize::from(u16::from_be_bytes(length))]);
     stream.read_exact(&mut message)?;
     Ok(message)
 }

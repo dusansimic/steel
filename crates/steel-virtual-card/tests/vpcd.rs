@@ -1,6 +1,7 @@
 //! The `vpcd` protocol, with the test as the reader driver.
 
 mod common;
+mod recorded;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,7 +12,8 @@ use std::time::Duration;
 use steel_card::DocumentKind;
 use steel_virtual_card::{Received, Scenario, VirtualCard, vpcd};
 
-use common::{bytes, commands};
+use common::bytes;
+use recorded::commands;
 
 struct Driver(TcpStream);
 
@@ -47,7 +49,7 @@ fn control_messages_and_commands() {
         let (card, log) = (Arc::clone(&card), Arc::clone(&log));
         thread::spawn(move || {
             let stream = TcpStream::connect(address).unwrap();
-            vpcd::serve(stream, &card, &mut |command| {
+            vpcd::serve(stream, &card, &mut |command, _| {
                 log.lock().unwrap().push(command.clone());
             })
         })

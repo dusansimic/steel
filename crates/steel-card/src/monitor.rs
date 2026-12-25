@@ -2,7 +2,7 @@
 //! not poll the card.
 
 use std::collections::VecDeque;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -75,8 +75,10 @@ impl fmt::Debug for Canceller {
 pub struct Monitor {
     shared: Arc<Shared>,
     context: Option<Context>,
-    /// The states that PC/SC last reported, as input for the next wait.
-    states: Vec<(CString, State)>,
+    /// The states of the readers, as PC/SC last reported them. Keep these
+    /// values: they are the input for the next wait, with the card counter
+    /// that [`State`] does not have.
+    states: Vec<ReaderState>,
     tracker: Tracker,
     events: VecDeque<ReaderEvent>,
 }
@@ -154,38 +156,34 @@ impl Monitor {
             names => names?,
         };
 
-        let known = |name: &CStr| {
-            self.states
-                .iter()
-                .find(|(known, _)| known.as_c_str() == name)
-                .map_or(State::UNAWARE, |(_, state)| *state)
-        };
-        let mut states: Vec<ReaderState> = names
+        // Keep the state of each reader that is still there.
+        let mut known = std::mem::take(&mut self.states);
+        self.states = names
             .iter()
-            .map(|name| ReaderState::new(name.clone(), known(name)))
+            .map(
+                |name| match known.iter().position(|s| s.name() == name.as_c_str()) {
+                    Some(index) => known.swap_remove(index),
+                    None => ReaderState::new(name.clone(), State::UNAWARE),
+                },
+            )
             .collect();
-        // PC/SC reports a new or removed reader on this special name. The high
-        // word of its state is the number of readers.
-        let count = u64::try_from(names.len()).unwrap_or_default();
-        states.push(ReaderState::new(
-            PNP_NOTIFICATION(),
-            State::from_bits_retain(count << 16),
-        ));
 
         // A change in the list must show now, not after the next change.
         let list_changed = !self.tracker.same_readers(&names);
-        let all_known = names.iter().all(|name| known(name) != State::UNAWARE);
+        let all_known = self
+            .states
+            .iter()
+            .all(|state| state.current_state() != State::UNAWARE);
         if !(list_changed && all_known) {
-            {
-                let mut shared = self.shared.lock();
-                if shared.cancelled {
-                    return Ok(());
-                }
-                shared.waiting = Some(context.clone());
-            }
-            let result = context.get_status_change(WAIT, &mut states);
-            self.shared.lock().waiting = None;
-            self.shared.changed.notify_all();
+            // PC/SC reports a new or removed reader on this special name. The
+            // high word of its state is the number of readers.
+            let count = u64::try_from(names.len()).unwrap_or_default();
+            self.states.push(ReaderState::new(
+                PNP_NOTIFICATION(),
+                State::from_bits_retain(count << 16),
+            ));
+            let result = self.wait(&context);
+            self.states.pop();
             match result {
                 Ok(()) => {}
                 // A reader went away after the list. Read the list again.
@@ -194,36 +192,47 @@ impl Monitor {
                 }
                 Err(error) => return Err(error),
             }
-            for state in &mut states {
+            for state in &mut self.states {
                 if state.event_state().contains(State::CHANGED) {
                     state.sync_current_state();
                 }
             }
         }
 
-        self.states = states[..names.len()]
-            .iter()
-            .map(|state| (state.name().to_owned(), state.current_state()))
-            .collect();
         let readers = self
             .states
             .iter()
-            .map(|(name, state)| Reader {
-                name: name.clone(),
-                present: state.contains(State::PRESENT),
-                // The high word counts insertions and removals.
-                changes: state.bits() >> 16,
+            .map(|state| Reader {
+                name: state.name().to_owned(),
+                present: state.current_state().contains(State::PRESENT),
+                changes: state.event_count(),
             })
             .collect();
         self.events.extend(self.tracker.readers(readers));
         Ok(())
+    }
+
+    /// Blocks until a state changes or a [`Canceller`] ends the wait.
+    fn wait(&mut self, context: &Context) -> Result<(), pcsc::Error> {
+        {
+            let mut shared = self.shared.lock();
+            if shared.cancelled {
+                return Err(pcsc::Error::Cancelled);
+            }
+            shared.waiting = Some(context.clone());
+        }
+        let result = context.get_status_change(WAIT, &mut self.states);
+        self.shared.lock().waiting = None;
+        self.shared.changed.notify_all();
+        result
     }
 }
 
 struct Reader {
     name: CString,
     present: bool,
-    changes: u64,
+    /// The number of insertions and removals of cards in this reader.
+    changes: u32,
 }
 
 impl Reader {
@@ -313,7 +322,7 @@ mod tests {
     use super::ReaderEvent::{CardInserted, CardRemoved, NoCard, NoReader, ServiceUnavailable};
     use super::*;
 
-    fn reader(name: &str, present: bool, changes: u64) -> Reader {
+    fn reader(name: &str, present: bool, changes: u32) -> Reader {
         Reader {
             name: CString::new(name).unwrap(),
             present,

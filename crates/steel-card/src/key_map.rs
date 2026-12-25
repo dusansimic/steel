@@ -1,37 +1,17 @@
-//! Finds the private key of a certificate.
+//! Finds the private keys of the card.
 //!
-//! The index file lists object description files. A certificate and its public
-//! key have the same 20 byte identifier, and the public key file contains the
-//! identifier of the private key file.
+//! The index file lists object description files. Some of them describe public
+//! key files, and each public key file contains the identifier of its private
+//! key file. A certificate belongs to the private key whose public key it has.
 //!
 //! The format is the one that srb-id-pkcs11 (Unlicense) reads.
 
 use crate::apdu::{OK, Session};
+use crate::certificate::RsaKey;
 use crate::{Error, KeyId};
 
 const INDEX_FILE: [u8; 2] = [0x8F, 0xFF];
-const CERTIFICATE: u8 = 1;
 const PUBLIC_KEY: u8 = 2;
-
-struct Object {
-    class: u8,
-    file: [u8; 2],
-    id: [u8; 20],
-}
-
-impl Object {
-    /// Class, file identifier, label with its length, identifier with its length.
-    fn parse(data: &[u8]) -> Option<Self> {
-        let (&[class, f0, f1, label_length], rest) = data.split_first_chunk()?;
-        let (&id_length, rest) = rest.get(usize::from(label_length)..)?.split_first()?;
-        let id = *rest.first_chunk::<20>()?;
-        (id_length == 20).then_some(Self {
-            class,
-            file: [f0, f1],
-            id,
-        })
-    }
-}
 
 /// The number of files (2 bytes) and then their identifiers, all little-endian.
 fn parse_index(data: &[u8]) -> Option<Vec<[u8; 2]>> {
@@ -47,12 +27,29 @@ fn parse_index(data: &[u8]) -> Option<Vec<[u8; 2]>> {
     )
 }
 
-/// `00 05`, one more byte, then the identifier of the private key file.
-fn parse_public_key(data: &[u8]) -> Option<KeyId> {
-    match data {
-        [0x00, 0x05, _, k0, k1, ..] => Some(KeyId([*k0, *k1])),
+/// An object description starts with the class and the file identifier.
+fn parse_public_key_description(data: &[u8]) -> Option<[u8; 2]> {
+    match *data {
+        [PUBLIC_KEY, high, low, ..] => Some([high, low]),
         _ => None,
     }
+}
+
+/// A value after its length of 2 bytes, big-endian, and the bytes after it.
+fn split_value(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (&length, rest) = data.split_first_chunk::<2>()?;
+    rest.split_at_checked(u16::from_be_bytes(length).into())
+}
+
+/// `00 05`, one more byte, the identifier of the private key file, and then the
+/// modulus and the exponent with their lengths.
+fn parse_public_key(data: &[u8]) -> Option<(KeyId, RsaKey)> {
+    let [0x00, 0x05, _, k0, k1, rest @ ..] = data else {
+        return None;
+    };
+    let (modulus, rest) = split_value(rest)?;
+    let (exponent, _) = split_value(rest)?;
+    Some((KeyId([*k0, *k1]), RsaKey::new(modulus, exponent)))
 }
 
 /// Reads a file whose size is only in the answer to `SELECT`.
@@ -70,33 +67,19 @@ fn read_object_file(session: &mut Session<'_>, file: [u8; 2]) -> Result<Vec<u8>,
     session.read(0, usize::from(u16::from_be_bytes([high, low])))
 }
 
-/// The key of the certificate in each of `certificate_files`, in the same order.
-pub(crate) fn find(
-    session: &mut Session<'_>,
-    certificate_files: &[[u8; 2]],
-) -> Result<Vec<Option<KeyId>>, Error> {
+/// Each private key of the card with its public key.
+pub(crate) fn private_keys(session: &mut Session<'_>) -> Result<Vec<(KeyId, RsaKey)>, Error> {
     let index = read_object_file(session, INDEX_FILE)?;
     let files = parse_index(&index).ok_or(Error::Malformed("damaged index file"))?;
-    let mut objects = Vec::new();
+    let mut public_key_files = Vec::new();
     for file in files {
-        let data = read_object_file(session, file)?;
-        objects.extend(Object::parse(&data));
+        let description = read_object_file(session, file)?;
+        public_key_files.extend(parse_public_key_description(&description));
     }
 
     let mut keys = Vec::new();
-    for &certificate_file in certificate_files {
-        let public_key = objects
-            .iter()
-            .find(|o| o.class == CERTIFICATE && o.file == certificate_file)
-            .and_then(|certificate| {
-                objects
-                    .iter()
-                    .find(|o| o.class == PUBLIC_KEY && o.id == certificate.id)
-            });
-        keys.push(match public_key {
-            Some(public_key) => parse_public_key(&read_object_file(session, public_key.file)?),
-            None => None,
-        });
+    for file in public_key_files {
+        keys.extend(parse_public_key(&read_object_file(session, file)?));
     }
     Ok(keys)
 }
@@ -108,13 +91,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn object_with_a_label() {
-        let data = [&[2, 0x60, 0x04, 2, b'a', b'b', 20][..], &[7; 20]].concat();
-        let object = Object::parse(&data).unwrap();
-        assert_eq!(object.class, PUBLIC_KEY);
-        assert_eq!(object.file, [0x60, 0x04]);
-        assert_eq!(object.id, [7; 20]);
-        assert!(Object::parse(&data[..data.len() - 1]).is_none());
+    fn only_a_public_key_description_names_a_public_key_file() {
+        assert_eq!(
+            parse_public_key_description(&[2, 0x60, 0x04, 0]),
+            Some([0x60, 0x04])
+        );
+        assert_eq!(parse_public_key_description(&[1, 0x71, 0x02, 0]), None);
+        assert_eq!(parse_public_key_description(&[2, 0x60]), None);
     }
 
     #[test]
@@ -123,10 +106,22 @@ mod tests {
         assert_eq!(parse_index(&[2, 0, 0x34, 0x12]), None);
     }
 
+    #[test]
+    fn a_public_key_record_must_be_complete() {
+        let record = [0, 5, 1, 0x60, 0x05, 0, 2, 0xAB, 0xCD, 0, 1, 3];
+        let (id, key) = parse_public_key(&record).unwrap();
+        assert_eq!(id, KeyId([0x60, 0x05]));
+        assert!(key == RsaKey::new(&[0, 0xAB, 0xCD], &[3]));
+        for length in 0..record.len() {
+            assert!(parse_public_key(&record[..length]).is_none(), "{length}");
+        }
+    }
+
     proptest! {
         #[test]
         fn never_panics(data in proptest::collection::vec(any::<u8>(), 0..100)) {
-            let _ = (Object::parse(&data), parse_index(&data), parse_public_key(&data));
+            let _ = (parse_public_key_description(&data), parse_index(&data));
+            let _ = parse_public_key(&data);
         }
     }
 }

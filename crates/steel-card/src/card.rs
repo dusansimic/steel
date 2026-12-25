@@ -1,10 +1,11 @@
 use zeroize::Zeroizing;
 
 use crate::apdu::{Command, FILE_NOT_FOUND, OK, Session};
+use crate::certificate::RsaKey;
 use crate::pin::pkcs1_sha256_block;
 use crate::{
-    Address, Certificate, Document, DocumentKind, End, Error, Identity, KeyId, LastAttempt, Person,
-    Pin, Transport, certificate, key_map,
+    Address, Certificate, Certificates, Document, DocumentKind, End, Error, Identity, KeyId,
+    LastAttempt, Person, Pin, Transport, certificate, key_map,
 };
 
 /// The card application with the keys and certificates (PKCS#15).
@@ -14,8 +15,6 @@ const DOCUMENT_FILE: [u8; 2] = [0x0F, 0x02];
 const PERSON_FILE: [u8; 2] = [0x0F, 0x03];
 const ADDRESS_FILE: [u8; 2] = [0x0F, 0x04];
 const PHOTO_FILE: [u8; 2] = [0x0F, 0x06];
-
-const MAX_ATTEMPTS: u8 = 3;
 
 /// An inserted card. Each method is one PC/SC transaction and selects the card
 /// application that it needs, because other programs use the card too.
@@ -67,11 +66,11 @@ impl<T: Transport> Card<T> {
 
     /// Reads the certificates. Needs no PIN. A card without certificates gives
     /// an empty list.
-    pub fn certificates(&mut self) -> Result<Vec<Certificate>, Error> {
+    pub fn certificates(&mut self) -> Result<Certificates, Error> {
         self.transaction(End::Leave, |session| {
             match session.select_application(CRYPTO_AID)? {
                 OK => {}
-                FILE_NOT_FOUND => return Ok(Vec::new()),
+                FILE_NOT_FOUND => return Ok(Certificates::default()),
                 status => {
                     return Err(Error::Status {
                         command: "select crypto application",
@@ -79,32 +78,43 @@ impl<T: Transport> Card<T> {
                     });
                 }
             }
-            let mut files = Vec::new();
-            let mut certificates = Vec::new();
+            let mut found = Certificates::default();
+            let mut public_keys = Vec::new();
             for file in certificate::FILES {
-                if let Some(der) = read_certificate(session, file)? {
-                    files.push(file);
-                    certificates.push(der);
+                match read_certificate(session, file) {
+                    Ok(None) => {}
+                    Ok(Some((certificate, public_key))) => {
+                        found.list.push(certificate);
+                        public_keys.push(public_key);
+                    }
+                    // One damaged file must not hide the other certificate.
+                    Err(Error::Malformed(_) | Error::Status { .. }) => found.damaged = true,
+                    Err(error) => return Err(error),
                 }
             }
-            if files.is_empty() {
-                return Ok(Vec::new());
+            if found.list.is_empty() {
+                return Ok(found);
             }
-            // A damaged key map must not hide the certificates.
-            let keys = match key_map::find(session, &files) {
-                Err(Error::Malformed(_) | Error::Status { .. }) => vec![None; files.len()],
-                keys => keys?,
-            };
-            certificates
-                .into_iter()
-                .zip(keys)
-                .map(|(der, key)| Certificate::parse(der, key))
-                .collect()
+            match key_map::private_keys(session) {
+                Ok(keys) => {
+                    for (certificate, public_key) in found.list.iter_mut().zip(public_keys) {
+                        certificate.key = keys
+                            .iter()
+                            .find(|(_, key)| public_key.as_ref() == Some(key))
+                            .map(|&(id, _)| id);
+                    }
+                }
+                // A damaged key map must not hide the certificates.
+                Err(Error::Malformed(_) | Error::Status { .. }) => {}
+                Err(error) => return Err(error),
+            }
+            Ok(found)
         })
     }
 
     /// The number of PIN attempts that are left. 0 means that the card is locked.
-    /// Uses no attempt.
+    /// Uses no attempt. It does not end the login of another program, so it
+    /// gives [`Error::AlreadyVerified`] during such a login.
     pub fn attempts_left(&mut self) -> Result<u8, Error> {
         self.transaction(End::Leave, |session| {
             select_crypto(session)?;
@@ -180,12 +190,19 @@ impl<T: Transport> Card<T> {
     ) -> Result<R, Error> {
         let mut operation = Some(operation);
         let mut result = None;
-        self.transport.transaction(end, &mut |channel| {
+        let ended = self.transport.transaction(end, &mut |channel| {
             if let Some(operation) = operation.take() {
                 result = Some(operation(&mut Session::new(channel)));
             }
-        })?;
-        result.expect("a successful transaction runs its operation")
+        });
+        match result {
+            // The error of the operation is more important than a failed reset.
+            Some(Err(error)) => Err(error),
+            result => {
+                ended?;
+                result.expect("a successful transaction runs its operation")
+            }
+        }
     }
 }
 
@@ -224,7 +241,10 @@ fn read_data_file(session: &mut Session<'_>, file: [u8; 2]) -> Result<Vec<u8>, E
 }
 
 /// A certificate file starts with the length of the rest.
-fn read_certificate(session: &mut Session<'_>, file: [u8; 2]) -> Result<Option<Vec<u8>>, Error> {
+fn read_certificate(
+    session: &mut Session<'_>,
+    file: [u8; 2],
+) -> Result<Option<(Certificate, Option<RsaKey>)>, Error> {
     match session.select_file(file, None)?.status {
         OK => {}
         FILE_NOT_FOUND => return Ok(None),
@@ -241,15 +261,14 @@ fn read_certificate(session: &mut Session<'_>, file: [u8; 2]) -> Result<Option<V
         return Ok(None);
     }
     let content = session.read(2, length.into())?;
-    certificate::decompress(&content).map(Some)
+    Certificate::parse(certificate::decompress(&content)?).map(Some)
 }
 
 fn attempts_left(session: &mut Session<'_>) -> Result<u8, Error> {
     match session.pin_state()? {
-        // Verified already: a correct PIN sets the counter to its maximum.
-        OK => Ok(MAX_ATTEMPTS),
+        OK => Err(Error::AlreadyVerified),
         0x6983 => Ok(0),
-        status @ 0x63C0..=0x63CF => Ok(status.to_be_bytes()[1] & 0x0F),
+        status @ 0x63C0..=0x63C3 => Ok(status.to_be_bytes()[1] & 0x0F),
         status => Err(Error::Status {
             command: "PIN state",
             status,
@@ -261,7 +280,16 @@ fn attempts_left(session: &mut Session<'_>) -> Result<u8, Error> {
 /// the PIN one time.
 fn verify(session: &mut Session<'_>, pin: &Pin, last: LastAttempt) -> Result<(), Error> {
     select_crypto(session)?;
-    match attempts_left(session)? {
+    let attempts = match attempts_left(session) {
+        // The login of another program hides the counter. A reset ends it.
+        Err(Error::AlreadyVerified) => {
+            session.reset()?;
+            select_crypto(session)?;
+            attempts_left(session)?
+        }
+        attempts => attempts?,
+    };
+    match attempts {
         0 => return Err(Error::Locked),
         1 if last == LastAttempt::Refuse => return Err(Error::LastAttempt),
         _ => {}
@@ -273,7 +301,7 @@ fn pin_result(status: u16, command: &'static str) -> Result<(), Error> {
     match status {
         OK => Ok(()),
         0x6983 | 0x63C0 => Err(Error::Locked),
-        0x63C1..=0x63CF => Err(Error::WrongPin {
+        0x63C1..=0x63C3 => Err(Error::WrongPin {
             attempts_left: status.to_be_bytes()[1] & 0x0F,
         }),
         status => Err(Error::Status { command, status }),

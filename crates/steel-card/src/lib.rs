@@ -16,7 +16,7 @@ mod tlv;
 mod transport;
 
 pub use card::Card;
-pub use certificate::{Certificate, KeyId, Role};
+pub use certificate::{Certificate, Certificates, KeyId, Role};
 pub use data::{
     Address, CardDate, Document, DocumentKind, EXPIRES_SOON_DAYS, Identity, Person, Validity,
 };

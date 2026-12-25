@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 
 use steel_card::{Channel, DocumentKind, End, Error, Transport};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::keys::Key;
 
@@ -37,6 +37,7 @@ const NO_KEY: u16 = 0x6985;
 const NO_FILE_SELECTED: u16 = 0x6986;
 const NOT_FOUND: u16 = 0x6A82;
 const NO_REFERENCE: u16 = 0x6A88;
+const WRONG_PARAMETERS: u16 = 0x6A86;
 const WRONG_OFFSET: u16 = 0x6B00;
 const UNKNOWN_INSTRUCTION: u16 = 0x6D00;
 const UNKNOWN_CLASS: u16 = 0x6E00;
@@ -57,12 +58,21 @@ pub enum Scenario {
     RemovedAfter(u32),
     ExpiredDocument,
     CertificateExpiresSoon,
+    /// The PIN check stays active when a program selects an application again.
+    /// Only a reset ends it.
+    LoginSurvivesSelection,
 }
 
 /// A command that the card received. It can contain a test PIN, so `Debug`
-/// shows only the header.
+/// shows only the header and the bytes are erased on drop.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Received(pub Vec<u8>);
+
+impl Drop for Received {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 impl Received {
     /// `VERIFY` or `CHANGE REFERENCE DATA` with data.
@@ -71,7 +81,8 @@ impl Received {
         matches!(self.0.get(1), Some(0x20 | 0x24)) && self.0.len() > 5
     }
 
-    /// All bytes as hexadecimal text, also a PIN. Only for test logs.
+    /// All bytes as hexadecimal text, also a PIN. Do not write it anywhere for
+    /// a command that [carries a PIN](Received::carries_pin).
     #[must_use]
     pub fn hex(&self) -> String {
         hex(&self.0)
@@ -90,6 +101,15 @@ impl fmt::Debug for Received {
         let header = &self.0[..self.0.len().min(4)];
         write!(f, "{}+{}", hex(header), self.0.len() - header.len())
     }
+}
+
+/// What the card does with the data of a signature command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Algorithm {
+    /// The data is a padded block of the size of the key.
+    Raw,
+    /// The data is a `DigestInfo` value and the card pads it.
+    Pkcs1,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -153,9 +173,10 @@ pub struct VirtualCard {
     application: Option<Application>,
     file: Option<[u8; 2]>,
     verified: bool,
-    key: Option<usize>,
+    key: Option<(usize, Algorithm)>,
     pending: Vec<u8>,
     // Test behaviour.
+    scenario: Scenario,
     t0: bool,
     commands_left: Option<u32>,
     removed: bool,
@@ -202,6 +223,7 @@ impl VirtualCard {
             verified: false,
             key: None,
             pending: Vec::new(),
+            scenario,
             t0: false,
             commands_left: match scenario {
                 Scenario::RemovedAfter(commands) => Some(commands),
@@ -286,6 +308,9 @@ impl VirtualCard {
     }
 
     fn answer(&mut self, command: &Command<'_>) -> Answer {
+        if (command.cla, command.ins) == (0xB0, 0x83) {
+            return random(command.le);
+        }
         if command.cla != 0 {
             return status(UNKNOWN_CLASS);
         }
@@ -339,7 +364,7 @@ impl VirtualCard {
             };
             self.application = Some(application);
             self.file = None;
-            self.verified = false;
+            self.verified &= self.scenario == Scenario::LoginSurvivesSelection;
             self.key = None;
             return status(OK);
         }
@@ -358,6 +383,11 @@ impl VirtualCard {
     }
 
     fn read(&mut self, command: &Command<'_>) -> Answer {
+        let private_key = self.application == Some(Application::Crypto)
+            && self.keys.iter().any(|key| self.file == Some(key.id));
+        if private_key {
+            return status(NOT_VERIFIED);
+        }
         let Some(content) = self.file.and_then(|id| self.files()?.get(&id)) else {
             return status(NO_FILE_SELECTED);
         };
@@ -417,27 +447,36 @@ impl VirtualCard {
         let Some((old, new)) = command.data.split_first_chunk::<8>() else {
             return status(WRONG_LENGTH);
         };
-        let Ok(new) = <[u8; 8]>::try_from(new) else {
+        if new.len() != self.pin.len() {
             return status(WRONG_LENGTH);
-        };
+        }
         // The real card refuses a change without a PIN check before it.
         if !self.verified {
             return status(NOT_VERIFIED);
         }
         let result = self.check(old);
         if result == OK {
-            *self.pin = new;
+            self.pin.copy_from_slice(new);
         }
         status(result)
     }
 
     fn set_key(&mut self, command: &Command<'_>) -> Answer {
-        let (Some(Application::Crypto), &[0x80, 0x01, 0x00, 0x84, 0x02, k0, k1]) =
+        let (Some(Application::Crypto), &[0x80, 0x01, algorithm, 0x84, 0x02, k0, k1]) =
             (self.application, command.data)
         else {
             return status(NO_REFERENCE);
         };
-        self.key = self.keys.iter().position(|key| key.id == [k0, k1]);
+        let algorithm = match algorithm {
+            0 => Algorithm::Raw,
+            2 => Algorithm::Pkcs1,
+            _ => return status(NO_REFERENCE),
+        };
+        self.key = self
+            .keys
+            .iter()
+            .position(|key| key.id == [k0, k1])
+            .map(|index| (index, algorithm));
         status(if self.key.is_some() { OK } else { NO_REFERENCE })
     }
 
@@ -448,20 +487,46 @@ impl VirtualCard {
         if !self.verified {
             return status(NOT_VERIFIED);
         }
-        let Some(key) = self.key.and_then(|index| self.keys.get(index)) else {
+        let Some((index, algorithm)) = self.key else {
             return status(NO_KEY);
         };
-        let block = [&[command.p2], command.data].concat();
-        match key.raw_rsa(&block) {
+        let Some(key) = self.keys.get(index) else {
+            return status(NO_KEY);
+        };
+        let signature = match algorithm {
+            // The first byte of the block is in P2.
+            Algorithm::Raw => key.raw_rsa(&[&[command.p2], command.data].concat()),
+            Algorithm::Pkcs1 if command.p2 == 0 => key.pkcs1(command.data),
+            Algorithm::Pkcs1 => return status(WRONG_PARAMETERS),
+        };
+        match signature {
             Some(signature) => (signature, OK),
             None => status(WRONG_LENGTH),
         }
     }
 }
 
+/// The random number generator of the card.
+fn random(le: Option<usize>) -> Answer {
+    let Some(length) = le else {
+        return status(WRONG_LENGTH);
+    };
+    let mut data = vec![0; length];
+    getrandom::fill(&mut data).expect("the system has random numbers");
+    (data, OK)
+}
+
 impl Channel for VirtualCard {
     fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error> {
         self.process(command).ok_or(Error::CardRemoved)
+    }
+
+    fn reset(&mut self) -> Result<(), Error> {
+        if self.removed {
+            return Err(Error::CardRemoved);
+        }
+        VirtualCard::reset(self);
+        Ok(())
     }
 }
 

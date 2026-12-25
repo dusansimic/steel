@@ -1,6 +1,6 @@
 //! A virtual card for `vpcd`. Write `remove` or `insert` to standard input to
-//! move the card. The log file gets each command as a JSON line. It contains
-//! the PIN of the virtual card, so that tests can check it.
+//! move the card. The log file gets each command as a JSON line. A command with
+//! a PIN shows only the result of the comparison, not the PIN.
 
 use std::fs::File;
 use std::io::{self, BufRead, Write};
@@ -11,12 +11,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use steel_card::DocumentKind;
-use steel_virtual_card::{Scenario, VirtualCard, vpcd};
+use steel_virtual_card::{Received, Scenario, VirtualCard, vpcd};
 
 const USAGE: &str = "\
 usage: steel-vcard [--scenario NAME] [--document NAME] [--log FILE] [--address HOST:PORT]
 scenarios: normal no-certificates one-attempt-left locked unknown-atr unknown-card
            damaged-file removed-after=N expired-document certificate-expires-soon
+           login-survives-selection
 documents: identity-card foreigner-identity-card residence-permit";
 
 struct Options {
@@ -59,6 +60,7 @@ fn scenario(name: &str) -> Option<Scenario> {
         "damaged-file" => Scenario::DamagedFile,
         "expired-document" => Scenario::ExpiredDocument,
         "certificate-expires-soon" => Scenario::CertificateExpiresSoon,
+        "login-survives-selection" => Scenario::LoginSurvivesSelection,
         _ => Scenario::RemovedAfter(name.strip_prefix("removed-after=")?.parse().ok()?),
     })
 }
@@ -70,6 +72,21 @@ fn document(name: &str) -> Option<DocumentKind> {
         "residence-permit" => DocumentKind::ResidencePermit,
         _ => return None,
     })
+}
+
+/// A command as a JSON line. A PIN must not go to a file.
+fn log_line(command: &Received, status: u16) -> String {
+    if !command.carries_pin() {
+        return format!(r#"{{"command":"{}"}}"#, command.hex());
+    }
+    let header = Received(command.0[..4].to_vec()).hex();
+    let length = command.0.len() - 5;
+    let pin = match status {
+        0x9000 => "correct",
+        0x63C0..=0x63CF => "wrong",
+        _ => "not checked",
+    };
+    format!(r#"{{"header":"{header}","length":{length},"pin":"{pin}"}}"#)
 }
 
 struct Reader {
@@ -99,10 +116,10 @@ impl Reader {
         let card = Arc::clone(&self.card);
         let log = Arc::clone(&self.log);
         let thread = thread::spawn(move || {
-            let result = vpcd::serve(&served, &card, &mut |command| {
+            let result = vpcd::serve(&served, &card, &mut |command, status| {
                 let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(file) = log.as_mut()
-                    && let Err(error) = writeln!(file, r#"{{"command":"{}"}}"#, command.hex())
+                    && let Err(error) = writeln!(file, "{}", log_line(command, status))
                 {
                     eprintln!("steel-vcard: cannot write the log: {error}");
                 }
@@ -170,5 +187,32 @@ fn main() -> ExitCode {
             eprintln!("steel-vcard: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_has_no_pin() {
+        let verify = Received(b"\x00\x20\x00\x80\x08\x31\x32\x33\x34\0\0\0\0".to_vec());
+        for (status, result) in [
+            (0x9000, "correct"),
+            (0x63C2, "wrong"),
+            (0x6983, "not checked"),
+        ] {
+            assert_eq!(
+                log_line(&verify, status),
+                format!(r#"{{"header":"00200080","length":8,"pin":"{result}"}}"#)
+            );
+        }
+        let change = Received([&[0x00, 0x24, 0x00, 0x80, 0x10][..], &[0x31; 16]].concat());
+        assert_eq!(
+            log_line(&change, 0x9000),
+            r#"{"header":"00240080","length":16,"pin":"correct"}"#
+        );
+        let state = Received(vec![0x00, 0x20, 0x00, 0x80]);
+        assert_eq!(log_line(&state, 0x63C3), r#"{"command":"00200080"}"#);
     }
 }

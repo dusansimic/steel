@@ -132,6 +132,8 @@ pub(crate) fn crypto(keys: &[Key]) -> Files {
         }
         files.insert(certificate_file_id, certificate_file(&key.certificate));
         files.insert(public_key_id, key.public_key_file());
+        // Only the size of a private key file shows: the card refuses a read.
+        files.insert(key.id, vec![0; key.size()]);
     }
 
     // A card without certificates still has the application and its index.
@@ -142,5 +144,12 @@ pub(crate) fn crypto(keys: &[Key]) -> Files {
         files.insert([0xA0, number], object);
     }
     files.insert([0x8F, 0xFF], index);
+    files.insert([0x70, 0xF3], token_info());
     files
+}
+
+/// A label of 32 bytes and a serial number of 16 bytes. PKCS#11 modules show
+/// them as the name of the token.
+fn token_info() -> Vec<u8> {
+    format!("{:<32}{:016}", "Steel virtual card", 1).into_bytes()
 }

@@ -12,6 +12,8 @@ pub struct Tamper<'a> {
     pub sent: Vec<Received>,
     /// The error of the next start of a transaction.
     pub begin_error: Option<Error>,
+    /// The error of the next end of a transaction, after the operation ran.
+    pub end_error: Option<Error>,
     change: Box<Change<'a>>,
 }
 
@@ -24,6 +26,7 @@ impl<'a> Tamper<'a> {
             card,
             sent: Vec::new(),
             begin_error: None,
+            end_error: None,
             change: Box::new(change),
         }
     }
@@ -36,6 +39,10 @@ impl Channel for Tamper<'_> {
             Some(answer) => answer,
             None => self.card.transmit(command),
         }
+    }
+
+    fn reset(&mut self) -> Result<(), Error> {
+        Channel::reset(&mut self.card)
     }
 }
 
@@ -53,6 +60,9 @@ impl Transport for Tamper<'_> {
             return Err(error);
         }
         operation(self);
+        if let Some(error) = self.end_error.take() {
+            return Err(error);
+        }
         if end == End::Reset {
             self.card.reset();
         }

@@ -23,6 +23,14 @@ pub enum Error {
     Locked,
     #[error("one PIN attempt is left and the user did not confirm it")]
     LastAttempt,
+    /// The card does not tell the number of attempts while a PIN check of
+    /// another program is active.
+    #[error("another program is logged in to the card")]
+    AlreadyVerified,
+    /// The operation itself was successful, for example the PIN is changed. But
+    /// the card can still accept a signature without the PIN.
+    #[error("the card did not reset, remove it from the reader")]
+    ResetFailed,
     #[error("malformed data on the card: {0}")]
     Malformed(&'static str),
     #[error("the card answered {status:04X} to {command}")]

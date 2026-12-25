@@ -52,6 +52,11 @@ impl<'a> Session<'a> {
         Self { channel }
     }
 
+    /// Ends each PIN check on the card, also of other programs.
+    pub fn reset(&mut self) -> Result<(), Error> {
+        self.channel.reset()
+    }
+
     fn transmit(&mut self, command: &[u8]) -> Result<Response, Error> {
         let mut data = self.channel.transmit(command)?;
         let [.., sw1, sw2] = data[..] else {

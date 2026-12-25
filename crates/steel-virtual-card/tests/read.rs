@@ -3,6 +3,7 @@
 //! MIT License, Copyright (c) 2026 Vahid Zekic.
 
 mod common;
+mod recorded;
 mod tamper;
 
 use steel_card::time::OffsetDateTime;
@@ -12,7 +13,7 @@ use steel_card::{
 };
 use steel_virtual_card::{Scenario, VirtualCard};
 
-use common::commands;
+use recorded::commands;
 use tamper::Tamper;
 
 fn virtual_card(scenario: Scenario) -> VirtualCard {
@@ -142,7 +143,7 @@ fn unknown_card_is_tried_with_all_three_applications() {
         Card::new(&mut card).read_photo(),
         Err(Error::NotRecognised { .. })
     ));
-    assert!(Card::new(&mut card).certificates().unwrap().is_empty());
+    assert!(Card::new(&mut card).certificates().unwrap().list.is_empty());
 }
 
 #[test]
@@ -201,7 +202,7 @@ fn t0_connection_gives_the_same_data() {
     check_person_and_address(&reader.read_identity().unwrap());
     let photo = reader.read_photo().unwrap();
     assert!(photo.starts_with(&[0xFF, 0xD8]) && photo.ends_with(&[0xFF, 0xD9]));
-    let certificates = reader.certificates().unwrap();
+    let certificates = reader.certificates().unwrap().list;
     assert_eq!(certificates.len(), 2);
     assert_eq!(certificates[1].key, Some(KeyId([0x60, 0x19])));
     // GET RESPONSE was necessary.
@@ -224,7 +225,9 @@ fn document_validity() {
 #[test]
 fn certificates_with_roles_and_keys() {
     let mut card = virtual_card(Scenario::Locked);
-    let certificates = Card::new(&mut card).certificates().unwrap();
+    let found = Card::new(&mut card).certificates().unwrap();
+    assert!(!found.damaged);
+    let certificates = found.list;
     let today = OffsetDateTime::now_utc().date();
     let [login, signature] = &certificates[..] else {
         panic!("expected two certificates");
@@ -245,7 +248,7 @@ fn certificates_with_roles_and_keys() {
 #[test]
 fn certificate_that_expires_soon() {
     let mut card = virtual_card(Scenario::CertificateExpiresSoon);
-    let certificates = Card::new(&mut card).certificates().unwrap();
+    let certificates = Card::new(&mut card).certificates().unwrap().list;
     let today = OffsetDateTime::now_utc().date();
     assert_eq!(certificates[0].validity(today), Validity::Valid);
     assert!(matches!(
@@ -257,11 +260,12 @@ fn certificate_that_expires_soon() {
 #[test]
 fn card_without_certificates() {
     let mut card = virtual_card(Scenario::NoCertificates);
-    assert!(Card::new(&mut card).certificates().unwrap().is_empty());
+    let found = Card::new(&mut card).certificates().unwrap();
+    assert!(found.list.is_empty() && !found.damaged);
 }
 
 #[test]
-fn role_comes_from_the_key_usage_not_from_the_file() {
+fn role_and_key_follow_the_certificate_not_its_file() {
     // Swap the two certificate files.
     let mut transport = Tamper::new(virtual_card(Scenario::Normal), |command, card| {
         let [0x00, 0xA4, 0x00, 0x00, 0x02, 0x71, file] = *command else {
@@ -271,9 +275,48 @@ fn role_comes_from_the_key_usage_not_from_the_file() {
         swapped[6] = file ^ 0x01;
         Some(card.transmit(&swapped))
     });
-    let certificates = Card::new(&mut transport).certificates().unwrap();
+    let certificates = Card::new(&mut transport).certificates().unwrap().list;
     assert_eq!(certificates[0].role, Role::Signature);
+    assert_eq!(certificates[0].key, Some(KeyId([0x60, 0x19])));
     assert_eq!(certificates[1].role, Role::Authentication);
+    assert_eq!(certificates[1].key, Some(KeyId([0x60, 0x05])));
+}
+
+/// The keys of the certificates when the card changes the start of the public
+/// key file of the signature key.
+fn with_public_key_file(change: fn(&mut Vec<u8>)) -> Vec<Option<KeyId>> {
+    let mut selected = false;
+    let mut transport = Tamper::new(virtual_card(Scenario::Normal), |command, card| {
+        if command[1] == 0xA4 {
+            selected = command.get(5..7) == Some(&[0x60, 0x18]);
+        }
+        (selected && command.starts_with(&[0x00, 0xB0, 0x00, 0x00])).then(|| {
+            let mut answer = card.process(command).ok_or(Error::CardRemoved)?;
+            change(&mut answer);
+            Ok(answer)
+        })
+    });
+    let certificates = Card::new(&mut transport).certificates().unwrap().list;
+    certificates.iter().map(|c| c.key).collect()
+}
+
+#[test]
+fn a_key_needs_the_public_key_of_the_certificate() {
+    let login = Some(KeyId([0x60, 0x05]));
+    assert_eq!(
+        with_public_key_file(|_| {}),
+        [login, Some(KeyId([0x60, 0x19]))]
+    );
+    // One bit of the modulus is different.
+    assert_eq!(
+        with_public_key_file(|answer| answer[20] ^= 1),
+        [login, None]
+    );
+    // The modulus says that it is longer than the record.
+    assert_eq!(
+        with_public_key_file(|answer| answer[5] = 0xFF),
+        [login, None]
+    );
 }
 
 #[test]
@@ -284,22 +327,32 @@ fn damaged_key_map_keeps_the_certificates() {
             .starts_with(&[0x00, 0xA4, 0x00, 0x00, 0x02, 0x8F, 0xFF])
             .then(|| Ok(vec![0x6A, 0x82]))
     });
-    let certificates = Card::new(&mut transport).certificates().unwrap();
+    let certificates = Card::new(&mut transport).certificates().unwrap().list;
     assert_eq!(certificates.len(), 2);
     assert!(certificates.iter().all(|c| c.key.is_none()));
 }
 
-#[test]
-fn damaged_certificate_is_an_error() {
+/// Damages the compressed stream of the first `count` certificate files.
+fn damage_certificates(count: u32) -> (usize, bool, Vec<Option<KeyId>>) {
+    let mut reads = 0;
     let mut transport = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
         // The first bytes of the compressed stream.
-        (command == [0x00, 0xB0, 0x00, 0x02, 0xFF])
-            .then(|| Ok([vec![0x55; 255], vec![0x90, 0x00]].concat()))
+        if command != [0x00, 0xB0, 0x00, 0x02, 0xFF] {
+            return None;
+        }
+        reads += 1;
+        (reads <= count).then(|| Ok([vec![0x55; 255], vec![0x90, 0x00]].concat()))
     });
-    assert!(matches!(
-        Card::new(&mut transport).certificates(),
-        Err(Error::Malformed(_))
-    ));
+    let found = Card::new(&mut transport).certificates().unwrap();
+    let keys = found.list.iter().map(|c| c.key).collect();
+    (found.list.len(), found.damaged, keys)
+}
+
+#[test]
+fn a_damaged_certificate_does_not_hide_the_other() {
+    let signature = Some(KeyId([0x60, 0x19]));
+    assert_eq!(damage_certificates(1), (1, true, vec![signature]));
+    assert_eq!(damage_certificates(2), (0, true, vec![]));
 }
 
 #[test]

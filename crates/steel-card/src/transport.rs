@@ -13,14 +13,20 @@ pub trait Channel {
     /// Sends one command APDU and returns the response with SW1 and SW2.
     /// An implementation sends the command one time and never repeats it.
     fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error>;
+
+    /// Resets the card and keeps the transaction. After that, the card has no
+    /// selected application and no checked PIN.
+    fn reset(&mut self) -> Result<(), Error>;
 }
 
 /// A connection to one card. Drop the value to disconnect.
 pub trait Transport {
     fn atr(&mut self) -> Result<Vec<u8>, Error>;
 
-    /// Runs `operation` one time in a transaction and then ends it as `end` says.
-    /// An error means that the transaction did not start and `operation` did not run.
+    /// Runs `operation` one time in a transaction and then ends it as `end`
+    /// says. An error means one of two things. The transaction did not start
+    /// and `operation` did not run. Or `operation` ran, the end was
+    /// [`End::Reset`] and the card did not reset: [`Error::ResetFailed`].
     fn transaction(
         &mut self,
         end: End,

@@ -2,8 +2,8 @@
 
 use getrandom::SysRng;
 use rcgen::{
-    CertificateParams, DnType, KeyUsagePurpose, PKCS_RSA_SHA256, PublicKeyData, SerialNumber,
-    SignatureAlgorithm, SigningKey,
+    CertificateParams, DnType, DnValue, KeyUsagePurpose, PKCS_RSA_SHA256, PublicKeyData,
+    SerialNumber, SignatureAlgorithm, SigningKey,
 };
 use rsa::pkcs1::EncodeRsaPublicKey;
 use rsa::signature::{SignatureEncoding, Signer};
@@ -31,10 +31,16 @@ impl Key {
         let private = PrivateKey::new(&mut SysRng, BITS).expect("key generation works");
         let mut params = CertificateParams::default();
         params.distinguished_name = rcgen::DistinguishedName::new();
-        params.distinguished_name.push(DnType::CountryName, "RS");
-        params
-            .distinguished_name
-            .push(DnType::CommonName, "Милица Петровић");
+        // PKCS#11 modules for this card expect a name of more than 127 bytes
+        // with the common name at the end.
+        let country = "RS".try_into().expect("two letters are printable");
+        let name = &mut params.distinguished_name;
+        name.push(DnType::CountryName, DnValue::PrintableString(country));
+        name.push(DnType::OrganizationName, "Steel test");
+        name.push(DnType::OrganizationalUnitName, "Steel virtual card");
+        name.push(DnType::CustomDnType(vec![2, 5, 4, 4]), "Петровић");
+        name.push(DnType::CustomDnType(vec![2, 5, 4, 42]), "Милица");
+        name.push(DnType::CommonName, "Милица Петровић");
         params.key_usages = usages.to_vec();
         params.serial_number = Some(SerialNumber::from(serial));
         params.not_before = OffsetDateTime::now_utc() - Duration::days(365);
@@ -73,6 +79,21 @@ impl Key {
             file.extend_from_slice(number);
         }
         file
+    }
+
+    /// The size of the modulus in bytes.
+    pub fn size(&self) -> usize {
+        self.private.size()
+    }
+
+    /// Adds the PKCS#1 v1.5 signature padding and signs.
+    pub fn pkcs1(&self, data: &[u8]) -> Option<Vec<u8>> {
+        // At least 8 bytes of padding and 3 fixed bytes.
+        let padding = self.size().checked_sub(data.len() + 3)?;
+        if padding < 8 {
+            return None;
+        }
+        self.raw_rsa(&[&[0, 1][..], &vec![0xFF; padding], &[0], data].concat())
     }
 
     /// The RSA private key operation without padding, as the card does it.

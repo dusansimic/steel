@@ -4,6 +4,7 @@ use std::io::Read;
 use flate2::read::ZlibDecoder;
 use time::{Date, OffsetDateTime};
 use x509_parser::prelude::{FromDer, X509Certificate};
+use x509_parser::public_key::PublicKey;
 
 use crate::{Error, Validity};
 
@@ -24,6 +25,33 @@ pub enum Role {
 /// The identifier of a private key on the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyId(pub [u8; 2]);
+
+/// An RSA public key, to find the private key of a certificate.
+#[derive(PartialEq, Eq)]
+pub(crate) struct RsaKey {
+    modulus: Vec<u8>,
+    exponent: Vec<u8>,
+}
+
+impl RsaKey {
+    /// Both numbers are big-endian and can start with zeros.
+    pub fn new(modulus: &[u8], exponent: &[u8]) -> Self {
+        let number = |bytes: &[u8]| bytes.iter().copied().skip_while(|&b| b == 0).collect();
+        Self {
+            modulus: number(modulus),
+            exponent: number(exponent),
+        }
+    }
+}
+
+/// The certificates of a card.
+#[derive(Debug, Clone, Default)]
+pub struct Certificates {
+    pub list: Vec<Certificate>,
+    /// The card has a certificate file that could not be read. It is not in
+    /// `list`.
+    pub damaged: bool,
+}
 
 #[derive(Clone)]
 pub struct Certificate {
@@ -53,7 +81,9 @@ impl Certificate {
         Validity::on(today, self.not_after.date())
     }
 
-    pub(crate) fn parse(der: Vec<u8>, key: Option<KeyId>) -> Result<Self, Error> {
+    /// The result has no [`Certificate::key`] yet. The second value is the
+    /// public key, if it is an RSA key.
+    pub(crate) fn parse(der: Vec<u8>) -> Result<(Self, Option<RsaKey>), Error> {
         let damaged = Error::Malformed("damaged certificate");
         let Ok((_, parsed)) = X509Certificate::from_der(&der) else {
             return Err(damaged);
@@ -75,14 +105,19 @@ impl Certificate {
             .to_owned();
         let not_before = parsed.validity().not_before.to_datetime();
         let not_after = parsed.validity().not_after.to_datetime();
-        Ok(Self {
+        let public_key = match parsed.public_key().parsed() {
+            Ok(PublicKey::RSA(key)) => Some(RsaKey::new(key.modulus, key.exponent)),
+            _ => None,
+        };
+        let certificate = Self {
             der,
             role,
             common_name,
             not_before,
             not_after,
-            key,
-        })
+            key: None,
+        };
+        Ok((certificate, public_key))
     }
 }
 
@@ -131,16 +166,16 @@ mod tests {
     fn damaged_certificate_is_an_error() {
         assert!(decompress(&[1, 0, 0]).is_err());
         assert!(decompress(&[1, 0, 0, 0, 0xFF, 0xFF]).is_err());
-        assert!(Certificate::parse(vec![0x30, 0x03, 1, 2, 3], None).is_err());
+        assert!(Certificate::parse(vec![0x30, 0x03, 1, 2, 3]).is_err());
     }
 
     proptest! {
         #[test]
         fn never_panics(data in proptest::collection::vec(any::<u8>(), 0..600)) {
             if let Ok(der) = decompress(&data) {
-                let _ = Certificate::parse(der, None);
+                let _ = Certificate::parse(der);
             }
-            let _ = Certificate::parse(data, None);
+            let _ = Certificate::parse(data);
         }
     }
 }
