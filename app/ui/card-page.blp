@@ -105,6 +105,20 @@ template $SteelCardPage: Adw.Bin {
                 "dim-label",
               ]
             }
+
+            Button read_button {
+              label: _("_Read Card");
+              use-underline: true;
+              action-name: "win.retry";
+              halign: center;
+              margin-top: 12;
+              visible: false;
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            }
           }
         }
       };

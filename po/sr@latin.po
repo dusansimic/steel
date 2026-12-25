@@ -424,3 +424,19 @@ msgstr ""
 #: data/me.dusansimic.Steel.metainfo.xml.in:12
 msgid "Steel is not an official application of the government of Serbia."
 msgstr "Steel nije zvanična aplikacija Vlade Republike Srbije."
+
+#: app/src/card_page.rs
+msgid "Card Not Read Yet"
+msgstr "Kartica još nije pročitana"
+
+#: app/src/card_page.rs
+msgid "Steel reads this card only when you ask."
+msgstr "Steel čita ovu karticu samo na vaš zahtev."
+
+#: app/ui/card-page.blp
+msgid "_Read Card"
+msgstr "_Pročitaj karticu"
+
+#: app/src/sign_in_page.rs
+msgid "Read the card to see its certificates."
+msgstr "Pročitajte karticu da biste videli njene sertifikate."

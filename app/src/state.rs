@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use steel_card::{Certificate, Identity};
 
+use crate::photo::Portrait;
+
 #[derive(Clone)]
 pub enum State {
     /// Before the first answer of the card service.
@@ -15,6 +17,11 @@ pub enum State {
         reader: String,
     },
     Reading,
+    /// There is a card that Steel reads only when the user asks: the card on
+    /// the screen left and this one stays in another reader.
+    CardWaiting {
+        reader: String,
+    },
     /// The data of the card. It comes in three steps: text, photo, certificates.
     Card(CardData),
     /// Also a damaged card. The ATR is empty when the card did not answer.
@@ -34,6 +41,7 @@ impl State {
             Self::NoReader => "no reader",
             Self::NoCard { .. } => "no card",
             Self::Reading => "reading",
+            Self::CardWaiting { .. } => "card waiting",
             Self::Card(_) => "card",
             Self::NotRecognised { .. } => "not recognised",
             Self::Failed(Failure::InUse) => "card in use",
@@ -62,23 +70,11 @@ pub struct CardData {
     pub certificates: Certificates,
 }
 
-/// `Debug` is not derived: the photo is personal data.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum Photo {
     Pending,
-    /// A JPEG image.
-    Image(Arc<[u8]>),
+    Image(Arc<Portrait>),
     Unreadable,
-}
-
-impl fmt::Debug for Photo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Pending => "Pending",
-            Self::Image(_) => "Image",
-            Self::Unreadable => "Unreadable",
-        })
-    }
 }
 
 #[derive(Debug, Clone)]

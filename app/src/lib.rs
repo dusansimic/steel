@@ -11,6 +11,7 @@ mod card_page;
 mod card_picture;
 #[cfg(feature = "demo")]
 pub mod demo;
+pub mod photo;
 mod present;
 mod reader_art;
 mod sign_in_page;

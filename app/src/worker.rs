@@ -1,32 +1,149 @@
 //! The thread that owns the card. It reads a card one time after the insertion,
 //! or again when the user asks, and then releases it.
+//!
+//! A read takes some seconds, and the card can leave in that time. So
+//! [`Worker::send`] does not wait for the thread: it changes what is on the
+//! screen at once, and it drops all results of a card that is not there.
 
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use steel_card::{Card, Error, Monitor, PcscTransport, ReaderEvent, Transport};
 
+use crate::photo::Portrait;
 use crate::{CardData, Certificates, Failure, Photo, State};
+
+/// One insertion of a card into a reader. An action of the user carries it, so
+/// that the action never goes to a card that came later.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Insertion(u64);
+
+/// A state and the insertion of the card that it is about.
+#[derive(Debug, Clone)]
+pub struct Update {
+    pub insertion: Insertion,
+    pub state: State,
+}
 
 #[derive(Debug)]
 pub enum Message {
     Reader(ReaderEvent),
-    /// Read the card again. Only after an action of the user.
-    Retry,
+    /// Read the card. Only after an action of the user, with the insertion of
+    /// the state that offered the action.
+    Retry(Insertion),
+}
+
+/// One read for the thread.
+#[derive(Debug)]
+struct Job {
+    reader: String,
+    insertion: Insertion,
+}
+
+/// What is in the readers and on the screen. Each thread uses it behind a lock,
+/// so no old state can follow a newer one.
+#[derive(Debug)]
+struct Board {
+    /// The readers with a card, the newest last. The last one is on the screen.
+    cards: Vec<(String, Insertion)>,
+    insertions: u64,
+    updates: async_channel::Sender<Update>,
+}
+
+impl Board {
+    /// The insertion of the card on the screen, or the default without a card.
+    fn current(&self) -> Insertion {
+        self.cards.last().map_or_default(|card| card.1)
+    }
+
+    fn show(&self, state: State) {
+        let insertion = self.current();
+        // The channel has no limit. Without a window nobody needs the state.
+        let _ = self.updates.try_send(Update { insertion, state });
+    }
+
+    /// Shows `state` if the card of `insertion` is still on the screen.
+    fn publish(&self, insertion: Insertion, state: State) -> bool {
+        let current = insertion == self.current();
+        if current {
+            self.show(state);
+        }
+        current
+    }
+
+    /// Returns the card to read now, if there is one.
+    fn apply(&mut self, message: Message) -> Option<Job> {
+        match message {
+            Message::Reader(ReaderEvent::ServiceUnavailable) => {
+                self.cards.clear();
+                self.show(State::ServiceUnavailable);
+                None
+            }
+            Message::Reader(ReaderEvent::NoReader) => {
+                self.cards.clear();
+                self.show(State::NoReader);
+                None
+            }
+            Message::Reader(
+                ReaderEvent::NoCard { reader } | ReaderEvent::CardRemoved { reader },
+            ) => {
+                self.remove(reader);
+                None
+            }
+            Message::Reader(ReaderEvent::CardInserted { reader }) => {
+                self.cards.retain(|(name, _)| *name != reader);
+                self.insertions += 1;
+                self.cards.push((reader, Insertion(self.insertions)));
+                self.read_shown()
+            }
+            Message::Retry(insertion) if insertion == self.current() => self.read_shown(),
+            Message::Retry(_) => None,
+        }
+    }
+
+    fn remove(&mut self, reader: String) {
+        let shown = self.cards.last().is_some_and(|(name, _)| *name == reader);
+        self.cards.retain(|(name, _)| *name != reader);
+        match self.cards.last() {
+            None => self.show(State::NoCard { reader }),
+            // Do not read the other card: nobody inserted it now or asked for it.
+            Some((other, _)) if shown => self.show(State::CardWaiting {
+                reader: other.clone(),
+            }),
+            Some(_) => {}
+        }
+    }
+
+    fn read_shown(&self) -> Option<Job> {
+        let (reader, insertion) = self.cards.last()?.clone();
+        self.show(State::Reading);
+        Some(Job { reader, insertion })
+    }
+}
+
+fn lock(board: &Mutex<Board>) -> MutexGuard<'_, Board> {
+    board.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The connection to a worker thread.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Worker {
-    messages: Sender<Message>,
-    pub states: async_channel::Receiver<State>,
+    board: Arc<Mutex<Board>>,
+    jobs: Sender<Job>,
+    pub states: async_channel::Receiver<Update>,
 }
 
 impl Worker {
+    /// Returns when the new state is in [`Worker::states`]. The read of a card
+    /// comes later.
     pub fn send(&self, message: Message) {
-        // The thread only stops with the process.
-        let _ = self.messages.send(message);
+        // The lock stays, so that the jobs have the order of the states.
+        let mut board = lock(&self.board);
+        if let Some(job) = board.apply(message) {
+            // The thread only stops with the process.
+            let _ = self.jobs.send(job);
+        }
     }
 }
 
@@ -34,13 +151,11 @@ impl Worker {
 #[must_use]
 pub fn pcsc() -> Worker {
     let worker = spawn(PcscTransport::connect);
-    let messages = worker.messages.clone();
+    let events = worker.clone();
     thread::spawn(move || {
         let mut monitor = Monitor::new();
         while let Some(event) = monitor.next_event() {
-            if messages.send(Message::Reader(event)).is_err() {
-                break;
-            }
+            events.send(Message::Reader(event));
         }
     });
     worker
@@ -51,99 +166,83 @@ pub fn pcsc() -> Worker {
 pub fn spawn<T: Transport>(
     connect: impl FnMut(&str) -> Result<T, Error> + Send + 'static,
 ) -> Worker {
-    let (messages, inbox) = mpsc::channel();
-    let (outbox, states) = async_channel::unbounded();
-    thread::spawn(move || {
-        run(&inbox, connect, |state| {
-            let _ = outbox.send_blocking(state);
-        });
-    });
-    Worker { messages, states }
+    let (jobs, queue) = mpsc::channel();
+    let (updates, states) = async_channel::unbounded();
+    let board = Arc::new(Mutex::new(Board {
+        cards: Vec::new(),
+        insertions: 0,
+        updates,
+    }));
+    let shared = Arc::clone(&board);
+    thread::spawn(move || run(&queue, connect, &shared));
+    Worker {
+        board,
+        jobs,
+        states,
+    }
 }
 
 fn run<T: Transport>(
-    inbox: &Receiver<Message>,
+    queue: &Receiver<Job>,
     mut connect: impl FnMut(&str) -> Result<T, Error>,
-    send: impl Fn(State),
+    board: &Mutex<Board>,
 ) {
-    // The readers with a card, the newest last. The last one is on the screen.
-    let mut cards: Vec<String> = Vec::new();
-    for message in inbox {
-        let shown = cards.last().cloned();
-        match message {
-            Message::Reader(ReaderEvent::ServiceUnavailable) => {
-                cards.clear();
-                send(State::ServiceUnavailable);
-            }
-            Message::Reader(ReaderEvent::NoReader) => {
-                cards.clear();
-                send(State::NoReader);
-            }
-            Message::Reader(ReaderEvent::NoCard { reader }) => {
-                cards.retain(|card| *card != reader);
-                if cards.is_empty() {
-                    send(State::NoCard { reader });
-                }
-            }
-            Message::Reader(ReaderEvent::CardInserted { reader }) => {
-                cards.retain(|card| *card != reader);
-                cards.push(reader.clone());
-                read(&reader, &mut connect, &send);
-            }
-            Message::Reader(ReaderEvent::CardRemoved { reader }) => {
-                cards.retain(|card| *card != reader);
-                if shown.as_ref() == Some(&reader) {
-                    if let Some(next) = cards.last() {
-                        read(next, &mut connect, &send);
-                    } else {
-                        send(State::NoCard { reader });
-                    }
-                }
-            }
-            Message::Retry => {
-                if let Some(reader) = &shown {
-                    read(reader, &mut connect, &send);
-                }
-            }
+    for job in queue {
+        // The card can leave before its turn.
+        if lock(board).current() != job.insertion {
+            continue;
         }
+        let publish = |state| lock(board).publish(job.insertion, state);
+        read(&job.reader, &mut connect, &publish);
     }
 }
 
 fn read<T: Transport>(
     reader: &str,
     connect: &mut impl FnMut(&str) -> Result<T, Error>,
-    send: &impl Fn(State),
+    publish: &impl Fn(State) -> bool,
 ) {
-    send(State::Reading);
     let mut atr = Vec::new();
     let result = connect(reader).and_then(|mut transport| {
         atr = transport.atr()?;
-        read_card(Card::new(transport), send)
+        read_card(Card::new(transport), publish)
     });
     if let Err(error) = result {
         let state = failure(error, reader, atr);
-        gtk::glib::g_message!("steel", "read failed: {}", state.name());
-        send(state);
+        let name = state.name();
+        if publish(state) {
+            gtk::glib::g_message!("steel", "read failed: {name}");
+        }
     }
 }
 
 /// Reads all data and drops the connection, so that other programs can use
-/// the card.
-fn read_card<T: Transport>(mut card: Card<T>, send: &impl Fn(State)) -> Result<(), Error> {
+/// the card. It stops when `publish` says that the card is not on the screen.
+fn read_card<T: Transport>(
+    mut card: Card<T>,
+    publish: &impl Fn(State) -> bool,
+) -> Result<(), Error> {
     let mut data = CardData {
         identity: Arc::new(card.read_identity()?),
         photo: Photo::Pending,
         certificates: Certificates::Pending,
     };
-    send(State::Card(data.clone()));
+    if !publish(State::Card(data.clone())) {
+        return Ok(());
+    }
 
     data.photo = match card.read_photo() {
-        Ok(photo) => Photo::Image(photo.into()),
+        // Decoded here, away from the thread of the interface.
+        Ok(jpeg) => Portrait::decode(jpeg).map_or(Photo::Unreadable, |portrait| {
+            Photo::Image(Arc::new(portrait))
+        }),
         // A damaged photo must not hide the other data.
         Err(Error::Malformed(_) | Error::Status { .. }) => Photo::Unreadable,
         Err(error) => return Err(error),
     };
-    send(State::Card(data.clone()));
+    if !publish(State::Card(data.clone())) {
+        return Ok(());
+    }
 
     data.certificates = match card.certificates() {
         // Only damaged files: there is nothing to show.
@@ -155,7 +254,7 @@ fn read_card<T: Transport>(mut card: Card<T>, send: &impl Fn(State)) -> Result<(
         Err(Error::Malformed(_) | Error::Status { .. }) => Certificates::Unreadable,
         Err(error) => return Err(error),
     };
-    send(State::Card(data));
+    publish(State::Card(data));
     Ok(())
 }
 
@@ -182,6 +281,7 @@ fn failure(error: Error, reader: &str, atr: Vec<u8>) -> State {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::SyncSender;
     use std::sync::{Arc, Mutex};
 
     use steel_card::{Channel, DocumentKind, End};
@@ -190,6 +290,7 @@ mod tests {
     use super::*;
 
     const A: &str = "A";
+    const B: &str = "B";
 
     /// A connection to a card that the test keeps.
     struct Shared(Arc<Mutex<VirtualCard>>);
@@ -208,8 +309,77 @@ mod tests {
         }
     }
 
-    fn inserted() -> Message {
-        Message::Reader(ReaderEvent::CardInserted { reader: A.into() })
+    /// A card whose read stops after the identity data, until the test sends
+    /// the word to go on.
+    struct Slow {
+        card: VirtualCard,
+        transactions: u32,
+        blocked: Option<(SyncSender<()>, Receiver<()>)>,
+        counter: Arc<Mutex<u32>>,
+    }
+
+    impl Transport for Slow {
+        fn atr(&mut self) -> Result<Vec<u8>, Error> {
+            Transport::atr(&mut self.card)
+        }
+
+        fn transaction(
+            &mut self,
+            end: End,
+            operation: &mut dyn FnMut(&mut dyn Channel),
+        ) -> Result<(), Error> {
+            self.transactions += 1;
+            *self.counter.lock().unwrap() += 1;
+            // The second transaction reads the photo.
+            if self.transactions == 2
+                && let Some((here, go_on)) = &self.blocked
+            {
+                here.send(()).unwrap();
+                go_on.recv().unwrap();
+            }
+            self.card.transaction(end, operation)
+        }
+    }
+
+    /// The test side of a slow first connection.
+    struct Gate {
+        worker: Worker,
+        blocked: Receiver<()>,
+        go_on: SyncSender<()>,
+        connected: Arc<Mutex<Vec<String>>>,
+        /// The transactions of all connections.
+        transactions: Arc<Mutex<u32>>,
+    }
+
+    fn slow() -> Gate {
+        let (here, blocked) = mpsc::sync_channel(1);
+        let (go_on, wait) = mpsc::sync_channel(1);
+        let mut first = Some((here, wait));
+        let connected = Arc::new(Mutex::new(Vec::new()));
+        let transactions = Arc::new(Mutex::new(0));
+        let (log, counter) = (Arc::clone(&connected), Arc::clone(&transactions));
+        let worker = spawn(move |reader| {
+            log.lock().unwrap().push(reader.to_owned());
+            Ok(Slow {
+                card: VirtualCard::new(DocumentKind::IdentityCard, Scenario::Normal),
+                transactions: 0,
+                blocked: first.take(),
+                counter: Arc::clone(&counter),
+            })
+        });
+        Gate {
+            worker,
+            blocked,
+            go_on,
+            connected,
+            transactions,
+        }
+    }
+
+    fn inserted(reader: &str) -> Message {
+        Message::Reader(ReaderEvent::CardInserted {
+            reader: reader.into(),
+        })
     }
 
     fn removed(reader: &str) -> Message {
@@ -218,50 +388,62 @@ mod tests {
         })
     }
 
-    /// Runs the worker over the messages and gives all states.
-    fn states<T: Transport>(
-        messages: Vec<Message>,
-        connect: impl FnMut(&str) -> Result<T, Error>,
-    ) -> Vec<State> {
-        let (sender, inbox) = mpsc::channel();
-        for message in messages {
-            sender.send(message).unwrap();
+    fn next(worker: &Worker) -> Update {
+        worker.states.recv_blocking().expect("the worker runs")
+    }
+
+    /// The states until the read ends: with all data or with an error.
+    fn until_read(worker: &Worker) -> Vec<Update> {
+        let mut updates = Vec::new();
+        loop {
+            let update = next(worker);
+            let done = match &update.state {
+                State::Reading => false,
+                State::Card(data) => !matches!(data.certificates, Certificates::Pending),
+                _ => true,
+            };
+            updates.push(update);
+            if done {
+                return updates;
+            }
         }
-        drop(sender);
-        let states = Mutex::new(Vec::new());
-        run(&inbox, connect, |state| states.lock().unwrap().push(state));
-        states.into_inner().unwrap()
     }
 
-    fn names(states: &[State]) -> Vec<&'static str> {
-        states.iter().map(State::name).collect()
+    /// The states that are there now, without a wait.
+    fn now(worker: &Worker) -> Vec<&'static str> {
+        std::iter::from_fn(|| worker.states.try_recv().ok())
+            .map(|update| update.state.name())
+            .collect()
     }
 
-    fn last_card(states: &[State]) -> &CardData {
-        states
+    fn names(updates: &[Update]) -> Vec<&'static str> {
+        updates.iter().map(|update| update.state.name()).collect()
+    }
+
+    fn last_card(updates: &[Update]) -> &CardData {
+        updates
             .iter()
             .rev()
-            .find_map(|state| match state {
+            .find_map(|update| match &update.state {
                 State::Card(data) => Some(data),
                 _ => None,
             })
             .expect("a card state")
     }
 
-    fn of(scenario: Scenario) -> impl FnMut(&str) -> Result<VirtualCard, Error> {
+    fn of(scenario: Scenario) -> impl FnMut(&str) -> Result<VirtualCard, Error> + Send + 'static {
         move |_| Ok(VirtualCard::new(DocumentKind::IdentityCard, scenario))
     }
 
     #[test]
     fn reads_text_then_photo_then_certificates_and_clears_on_removal() {
-        let states = states(vec![inserted(), removed(A)], of(Scenario::Normal));
-        assert_eq!(
-            names(&states),
-            ["reading", "card", "card", "card", "no card"]
-        );
-        let steps: Vec<_> = states
+        let worker = spawn(of(Scenario::Normal));
+        worker.send(inserted(A));
+        let updates = until_read(&worker);
+        assert_eq!(names(&updates), ["reading", "card", "card", "card"]);
+        let steps: Vec<_> = updates
             .iter()
-            .filter_map(|state| match state {
+            .filter_map(|update| match &update.state {
                 State::Card(data) => Some((
                     matches!(data.photo, Photo::Image(_)),
                     matches!(data.certificates, Certificates::Read { .. }),
@@ -270,6 +452,8 @@ mod tests {
             })
             .collect();
         assert_eq!(steps, [(false, false), (true, false), (true, true)]);
+        worker.send(removed(A));
+        assert_eq!(now(&worker), ["no card"]);
     }
 
     #[test]
@@ -278,7 +462,10 @@ mod tests {
             DocumentKind::IdentityCard,
             Scenario::Normal,
         )));
-        states(vec![inserted()], |_| Ok(Shared(Arc::clone(&card))));
+        let shared = Arc::clone(&card);
+        let worker = spawn(move |_| Ok(Shared(Arc::clone(&shared))));
+        worker.send(inserted(A));
+        until_read(&worker);
         let card = card.lock().unwrap();
         assert!(!card.received().is_empty());
         assert!(
@@ -291,9 +478,10 @@ mod tests {
 
     #[test]
     fn card_without_certificates_has_an_empty_list() {
-        let states = states(vec![inserted()], of(Scenario::NoCertificates));
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
         assert!(matches!(
-            &last_card(&states).certificates,
+            &last_card(&until_read(&worker)).certificates,
             Certificates::Read { list, damaged: false } if list.is_empty()
         ));
     }
@@ -301,25 +489,78 @@ mod tests {
     #[test]
     fn unknown_and_damaged_cards_have_the_atr() {
         for scenario in [Scenario::UnknownCard, Scenario::DamagedFile] {
-            let states = states(vec![inserted()], of(scenario));
+            let worker = spawn(of(scenario));
+            worker.send(inserted(A));
             assert!(
-                matches!(states.last(), Some(State::NotRecognised { atr }) if !atr.is_empty()),
+                matches!(
+                    until_read(&worker).last().map(|update| &update.state),
+                    Some(State::NotRecognised { atr }) if !atr.is_empty()
+                ),
                 "{scenario:?}"
             );
         }
     }
 
     #[test]
-    fn a_removal_during_the_read_gives_the_empty_state() {
-        let states = states(vec![inserted()], of(Scenario::RemovedAfter(5)));
-        assert_eq!(names(&states), ["reading", "no card"]);
+    fn a_removal_that_the_read_finds_gives_the_empty_state() {
+        let worker = spawn(of(Scenario::RemovedAfter(5)));
+        worker.send(inserted(A));
+        assert_eq!(names(&until_read(&worker)), ["reading", "no card"]);
+    }
+
+    #[test]
+    fn a_removal_during_the_read_clears_at_once_and_drops_the_results() {
+        let gate = slow();
+        gate.worker.send(inserted(A));
+        assert_eq!(next(&gate.worker).state.name(), "reading");
+        let first = next(&gate.worker);
+        assert_eq!(first.state.name(), "card");
+        gate.blocked.recv().unwrap();
+
+        // The read still waits for the card here.
+        gate.worker.send(removed(A));
+        assert_eq!(now(&gate.worker), ["no card"]);
+        // The user can ask before the window shows the removal.
+        gate.worker.send(Message::Retry(first.insertion));
+        assert!(now(&gate.worker).is_empty());
+
+        gate.go_on.send(()).unwrap();
+        gate.worker.send(inserted(B));
+        let updates = until_read(&gate.worker);
+        // Nothing of card A comes after its removal.
+        assert_eq!(names(&updates), ["reading", "card", "card", "card"]);
+        assert!(updates.iter().all(|u| u.insertion != first.insertion));
+        assert_eq!(*gate.connected.lock().unwrap(), [A, B]);
+        // Identity and photo of A, not its certificates. Then all three of B.
+        assert_eq!(*gate.transactions.lock().unwrap(), 5);
+    }
+
+    #[test]
+    fn a_retry_does_not_read_a_replacement_card() {
+        let gate = slow();
+        gate.worker.send(inserted(A));
+        let first = next(&gate.worker).insertion;
+        gate.blocked.recv().unwrap();
+        // The retry waits behind the read of the first card.
+        gate.worker.send(Message::Retry(first));
+        gate.worker.send(removed(A));
+        gate.worker.send(inserted(A));
+        now(&gate.worker);
+        gate.go_on.send(()).unwrap();
+        let updates = until_read(&gate.worker);
+        assert!(updates.iter().all(|u| u.insertion != first));
+        // The first card and the replacement, one time each.
+        gate.worker.send(inserted(B));
+        until_read(&gate.worker);
+        assert_eq!(*gate.connected.lock().unwrap(), [A, A, B]);
     }
 
     #[test]
     fn reads_again_only_on_retry() {
-        let connects = Mutex::new(0);
-        let states = states(vec![inserted(), Message::Retry], |_| {
-            let mut connects = connects.lock().unwrap();
+        let connects = Arc::new(Mutex::new(0));
+        let count = Arc::clone(&connects);
+        let worker = spawn(move |_| {
+            let mut connects = count.lock().unwrap();
             *connects += 1;
             if *connects == 1 {
                 return Err(Error::Pcsc(pcsc::Error::SharingViolation));
@@ -329,36 +570,72 @@ mod tests {
                 Scenario::Normal,
             ))
         });
-        assert_eq!(*connects.lock().unwrap(), 2);
+        worker.send(inserted(A));
+        let updates = until_read(&worker);
+        assert_eq!(names(&updates), ["reading", "card in use"]);
+        assert_eq!(*connects.lock().unwrap(), 1);
+        worker.send(Message::Retry(updates[1].insertion));
         assert_eq!(
-            names(&states),
-            ["reading", "card in use", "reading", "card", "card", "card"]
+            names(&until_read(&worker)),
+            ["reading", "card", "card", "card"]
         );
+        assert_eq!(*connects.lock().unwrap(), 2);
     }
 
     #[test]
     fn retry_without_a_card_does_nothing() {
-        let states = states(vec![Message::Retry], of(Scenario::Normal));
-        assert!(states.is_empty());
+        let worker = spawn(of(Scenario::Normal));
+        worker.send(Message::Retry(Insertion::default()));
+        assert!(now(&worker).is_empty());
     }
 
     #[test]
-    fn shows_the_newest_card_and_then_the_other_one() {
-        let inserted_b = Message::Reader(ReaderEvent::CardInserted { reader: "B".into() });
-        let mut readers = Vec::new();
-        let states = states(
-            vec![inserted(), inserted_b, removed(A), removed("B")],
-            |reader| {
-                readers.push(reader.to_owned());
-                Ok::<_, Error>(VirtualCard::new(
-                    DocumentKind::IdentityCard,
-                    Scenario::NoCertificates,
-                ))
-            },
+    fn a_card_in_another_reader_waits_for_the_user() {
+        let readers = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&readers);
+        let worker = spawn(move |reader| {
+            log.lock().unwrap().push(reader.to_owned());
+            Ok::<_, Error>(VirtualCard::new(
+                DocumentKind::IdentityCard,
+                Scenario::NoCertificates,
+            ))
+        });
+        worker.send(inserted(A));
+        until_read(&worker);
+        worker.send(inserted(B));
+        let second = until_read(&worker)[0].insertion;
+
+        worker.send(removed(B));
+        let waiting = next(&worker);
+        assert!(matches!(&waiting.state, State::CardWaiting { reader } if reader == A));
+        assert!(now(&worker).is_empty());
+        assert_eq!(*readers.lock().unwrap(), [A, B]);
+
+        // An action from the page of card B does not read card A.
+        worker.send(Message::Retry(second));
+        assert!(now(&worker).is_empty());
+
+        worker.send(Message::Retry(waiting.insertion));
+        assert_eq!(
+            names(&until_read(&worker)),
+            ["reading", "card", "card", "card"]
         );
-        // The removal of the hidden card A changes nothing.
-        assert_eq!(readers, ["A", "B"]);
-        assert_eq!(states.last().map(State::name), Some("no card"));
+        assert_eq!(*readers.lock().unwrap(), [A, B, A]);
+        worker.send(removed(A));
+        assert_eq!(now(&worker), ["no card"]);
+    }
+
+    #[test]
+    fn the_removal_of_a_hidden_card_changes_nothing() {
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
+        until_read(&worker);
+        worker.send(inserted(B));
+        until_read(&worker);
+        worker.send(removed(A));
+        assert!(now(&worker).is_empty());
+        worker.send(removed(B));
+        assert_eq!(now(&worker), ["no card"]);
     }
 
     #[test]

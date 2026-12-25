@@ -1,11 +1,15 @@
 //! The picture of the card. The design is our own: it has no coat of arms and
 //! does not copy the official card.
 
+use std::sync::Arc;
+
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
 use gtk::{gdk, glib, graphene, gsk, pango};
 use steel_card::Identity;
+
+use crate::photo::Portrait;
 
 use crate::present::{Level, Status};
 use crate::{Photo, motion_allowed};
@@ -20,6 +24,7 @@ const DESIGN_WIDTH: f32 = 420.0;
 mod imp {
     use std::cell::{Cell, RefCell};
     use std::fmt;
+    use std::sync::Arc;
 
     use super::*;
 
@@ -44,6 +49,8 @@ mod imp {
         pub photo: gtk::Picture,
         pub spinner: adw::Spinner,
         pub content: RefCell<Content>,
+        /// The photo in `photo`.
+        pub portrait: RefCell<Option<Arc<Portrait>>>,
         pub pointer: Cell<Option<(f32, f32)>>,
     }
 
@@ -53,6 +60,7 @@ mod imp {
                 photo: gtk::Picture::new(),
                 spinner: adw::Spinner::new(),
                 content: RefCell::default(),
+                portrait: RefCell::default(),
                 pointer: Cell::default(),
             }
         }
@@ -229,22 +237,35 @@ impl CardPicture {
 
     pub fn set_photo(&self, photo: &Photo) {
         let imp = self.imp();
-        let texture = match photo {
-            Photo::Image(jpeg) => gdk::Texture::from_bytes(&glib::Bytes::from(&jpeg[..])).ok(),
+        imp.spinner.set_visible(matches!(photo, Photo::Pending));
+        let portrait = match photo {
+            Photo::Image(portrait) => Some(portrait),
             Photo::Pending | Photo::Unreadable => None,
         };
-        imp.spinner.set_visible(matches!(photo, Photo::Pending));
+        // The certificates come later, with the same photo.
+        let same = match (imp.portrait.borrow().as_ref(), portrait) {
+            (Some(shown), Some(portrait)) => Arc::ptr_eq(shown, portrait),
+            (shown, portrait) => shown.is_none() && portrait.is_none(),
+        };
+        if !same {
+            self.show_portrait(portrait.cloned());
+        }
+        self.queue_draw();
+    }
+
+    fn show_portrait(&self, portrait: Option<Arc<Portrait>>) {
+        let imp = self.imp();
+        let texture = portrait.as_ref().map(|portrait| portrait.texture());
         imp.photo.set_visible(texture.is_some());
         imp.photo.set_paintable(texture.as_ref());
-        self.queue_draw();
+        imp.portrait.replace(portrait);
     }
 
     /// Removes all data of the card.
     pub fn clear(&self) {
         let imp = self.imp();
         imp.content.replace(imp::Content::default());
-        imp.photo.set_paintable(gdk::Paintable::NONE);
-        imp.photo.set_visible(false);
+        self.show_portrait(None);
         imp.spinner.set_visible(false);
         self.reset_property(gtk::AccessibleProperty::Label);
         self.queue_draw();
@@ -345,7 +366,7 @@ fn draw_chip(snapshot: &gtk::Snapshot, unit: f32) {
     );
 }
 
-/// One paragraph with a size in pixels of the design.
+/// One paragraph of at most two lines, with a size in pixels of the design.
 fn layout(
     widget: &gtk::Widget,
     text: &str,
@@ -364,8 +385,10 @@ fn layout(
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     layout.set_width((width * pango::SCALE as f32) as i32);
     layout.set_wrap(pango::WrapMode::WordChar);
+    // The limit of lines is for one paragraph, so a line break must not start
+    // another one.
+    layout.set_single_paragraph_mode(true);
     layout.set_ellipsize(pango::EllipsizeMode::End);
-    // At most two lines.
     layout.set_height(-2);
     layout
 }
@@ -441,36 +464,42 @@ fn draw_text(
     let unit = width / DESIGN_WIDTH;
     let x = 172.0 * unit;
     let text_width = width - x - 20.0 * unit;
+    let line = |text: &str, size: f32, weight| {
+        let layout = layout(widget, text, size, weight, text_width);
+        layout.set_height(-1);
+        layout
+    };
+    let height_of = |layout: &pango::Layout| layout.pixel_size().1 as f32;
 
-    let mut y = 76.0 * unit;
-    for part in [&content.given_name, &content.surname] {
-        let name = layout(widget, part, 23.0 * unit, pango::Weight::Bold, text_width);
-        draw_layout(snapshot, &name, x, y, &white(1.0));
-        y += name.pixel_size().1 as f32;
-    }
-
-    if content.number.is_empty() {
-        return;
-    }
     // The number ends on the same line as the photo.
-    let number = layout(
-        widget,
-        &content.number,
-        19.0 * unit,
-        pango::Weight::Medium,
-        text_width,
-    );
-    let number_y = height - 21.0 * unit - number.pixel_size().1 as f32;
-    draw_layout(snapshot, &number, x, number_y, &white(1.0));
-    let label = layout(
-        widget,
-        &gettext("Document number"),
-        (12.0 * unit).max(9.0),
-        pango::Weight::Normal,
-        text_width,
-    );
-    let label_y = number_y - label.pixel_size().1 as f32;
-    draw_layout(snapshot, &label, x, label_y, &white(0.82));
+    let mut bottom = height - 21.0 * unit;
+    if !content.number.is_empty() {
+        let number = line(&content.number, 19.0 * unit, pango::Weight::Medium);
+        bottom -= height_of(&number);
+        draw_layout(snapshot, &number, x, bottom, &white(1.0));
+        let label = line(
+            &gettext("Document number"),
+            (12.0 * unit).max(9.0),
+            pango::Weight::Normal,
+        );
+        bottom -= height_of(&label);
+        draw_layout(snapshot, &label, x, bottom, &white(0.82));
+    }
+
+    // The name has the room above that. The clip is for fonts with tall lines.
+    let top = 76.0 * unit;
+    snapshot.push_clip(&graphene::Rect::new(x, top, text_width, bottom - top));
+    let surname_line = height_of(&line(&content.surname, 23.0 * unit, pango::Weight::Bold));
+    let mut y = top;
+    for (part, rest) in [(&content.given_name, surname_line), (&content.surname, 0.0)] {
+        let name = layout(widget, part, 23.0 * unit, pango::Weight::Bold, text_width);
+        if height_of(&name) > bottom - y - rest {
+            name.set_height(-1);
+        }
+        draw_layout(snapshot, &name, x, y, &white(1.0));
+        y += height_of(&name);
+    }
+    snapshot.pop();
 }
 
 /// The place of the photo while there is none.

@@ -1,5 +1,5 @@
 //! A drawing of the card reader. With a reader, the card moves into its slot.
-//! With less motion, the card stays in front of the slot.
+//! With less motion, or when the card waits, it stays in front of the slot.
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -25,6 +25,7 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct ReaderArt {
         pub has_reader: Cell<bool>,
+        pub still: Cell<bool>,
         /// The position in one cycle of the animation, from 0 to 1.
         pub time: Cell<f64>,
         pub animation: OnceCell<adw::TimedAnimation>,
@@ -129,6 +130,13 @@ impl ReaderArt {
         self.queue_draw();
     }
 
+    /// With `true`, the card does not move and stays in front of the slot.
+    pub fn set_still(&self, still: bool) {
+        self.imp().still.set(still);
+        self.update_animation();
+        self.queue_draw();
+    }
+
     /// True when the card moves.
     #[must_use]
     pub fn is_animated(&self) -> bool {
@@ -142,7 +150,9 @@ impl ReaderArt {
         let Some(animation) = self.imp().animation.get() else {
             return;
         };
-        let play = self.is_mapped() && self.imp().has_reader.get() && motion_allowed(self);
+        let imp = self.imp();
+        let play =
+            self.is_mapped() && imp.has_reader.get() && !imp.still.get() && motion_allowed(self);
         if play != self.is_animated() {
             if play {
                 animation.play();

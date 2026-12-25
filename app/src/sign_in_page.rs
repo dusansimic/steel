@@ -77,6 +77,10 @@ impl SignInPage {
                     gettext("Remove the card and insert it again."),
                 ),
             },
+            State::CardWaiting { .. } => (
+                gettext("Card Not Read Yet"),
+                gettext("Read the card to see its certificates."),
+            ),
             _ => (
                 gettext("No Card"),
                 gettext("Insert your ID card to see its certificates."),

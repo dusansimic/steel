@@ -6,7 +6,7 @@ use time::{Date, OffsetDateTime};
 use x509_parser::prelude::{FromDer, X509Certificate};
 use x509_parser::public_key::PublicKey;
 
-use crate::{Error, Validity};
+use crate::{Error, Validity, tlv};
 
 /// The files of the card application that can hold a certificate.
 pub(crate) const FILES: [[u8; 2]; 2] = [[0x71, 0x02], [0x71, 0x03]];
@@ -101,8 +101,7 @@ impl Certificate {
             .iter_common_name()
             .next()
             .and_then(|name| name.as_str().ok())
-            .unwrap_or_default()
-            .to_owned();
+            .map_or_default(tlv::clean);
         let not_before = parsed.validity().not_before.to_datetime();
         let not_after = parsed.validity().not_after.to_datetime();
         let public_key = match parsed.public_key().parsed() {
@@ -145,6 +144,10 @@ mod tests {
     use flate2::Compression;
     use flate2::write::ZlibEncoder;
     use proptest::prelude::*;
+    use rcgen::{
+        CertificateParams, DistinguishedName, DnType, PKCS_RSA_SHA256, PublicKeyData, SerialNumber,
+        SignatureAlgorithm, SigningKey,
+    };
 
     use super::*;
 
@@ -160,6 +163,38 @@ mod tests {
         assert_eq!(decompress(&file(&largest)).unwrap(), largest);
         let too_large = vec![0; largest.len() + 1];
         assert!(decompress(&file(&too_large)).is_err());
+    }
+
+    /// A key without a secret: the reader of certificates checks no signature.
+    struct NoKey;
+
+    impl PublicKeyData for NoKey {
+        fn der_bytes(&self) -> &[u8] {
+            &[]
+        }
+
+        fn algorithm(&self) -> &'static SignatureAlgorithm {
+            &PKCS_RSA_SHA256
+        }
+    }
+
+    impl SigningKey for NoKey {
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+            Ok(vec![0; 4])
+        }
+    }
+
+    #[test]
+    fn common_name_has_no_control_characters() {
+        let mut params = CertificateParams::default();
+        params.distinguished_name = DistinguishedName::new();
+        params.serial_number = Some(SerialNumber::from(1_u64));
+        params
+            .distinguished_name
+            .push(DnType::CommonName, "\u{202E}Милица\0Петровић\n");
+        let der = params.self_signed(&NoKey).unwrap().der().to_vec();
+        let (certificate, _) = Certificate::parse(der).unwrap();
+        assert_eq!(certificate.common_name, "Милица Петровић");
     }
 
     #[test]

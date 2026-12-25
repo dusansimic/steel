@@ -20,6 +20,7 @@ pcsc.workspace = true
 steel-card.workspace = true
 steel-virtual-card = { workspace = true, optional = true }
 time.workspace = true
+zune-jpeg.workspace = true
 
 [dev-dependencies]
 steel-virtual-card.workspace = true

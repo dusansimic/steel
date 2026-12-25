@@ -4,7 +4,7 @@ use gtk::{gio, glib};
 
 use crate::card_page::CardPage;
 use crate::sign_in_page::SignInPage;
-use crate::worker::{Message, Worker};
+use crate::worker::{Insertion, Message, Update, Worker};
 use crate::{State, present, window_state};
 
 mod imp {
@@ -24,6 +24,8 @@ mod imp {
         #[template_child]
         pub sign_in_page: TemplateChild<SignInPage>,
         pub worker: OnceCell<Worker>,
+        /// The insertion that the last state of the worker is about.
+        pub insertion: Cell<Insertion>,
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
     }
@@ -88,7 +90,8 @@ impl Window {
             #[weak]
             window,
             async move {
-                while let Ok(state) = states.recv().await {
+                while let Ok(Update { insertion, state }) = states.recv().await {
+                    window.imp().insertion.set(insertion);
                     window.show_state(&state);
                 }
             }
@@ -114,7 +117,7 @@ impl Window {
         let retry = gio::ActionEntry::builder("retry")
             .activate(|window: &Self, _, _| {
                 if let Some(worker) = window.imp().worker.get() {
-                    worker.send(Message::Retry);
+                    worker.send(Message::Retry(window.imp().insertion.get()));
                 }
             })
             .build();

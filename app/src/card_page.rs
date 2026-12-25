@@ -36,6 +36,8 @@ mod imp {
         #[template_child]
         pub reader_name: TemplateChild<gtk::Label>,
         #[template_child]
+        pub read_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub problem_page: TemplateChild<adw::StatusPage>,
         #[template_child]
         pub retry_button: TemplateChild<gtk::Button>,
@@ -129,6 +131,14 @@ impl CardPage {
                 )),
             ),
             State::Reading => ("reading", Some(gettext("Reading Card…"))),
+            State::CardWaiting { reader } => (
+                "reader",
+                Some(self.show_reader(
+                    &gettext("Card Not Read Yet"),
+                    &gettext("Steel reads this card only when you ask."),
+                    Some(reader),
+                )),
+            ),
             State::Card(data) => {
                 self.show_card(data, today);
                 ("card", Some(gettext("Card data is shown")))
@@ -164,7 +174,13 @@ impl CardPage {
             ),
         };
         imp.states.set_visible_child_name(page);
-        if page == "problem" {
+        // A card that waits stays still and has a button to read it.
+        let waiting = matches!(state, State::CardWaiting { .. });
+        imp.reader_art.set_still(waiting);
+        imp.read_button.set_visible(waiting);
+        if waiting {
+            imp.read_button.grab_focus();
+        } else if page == "problem" {
             imp.retry_button.grab_focus();
         }
         announcement

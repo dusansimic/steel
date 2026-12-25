@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
@@ -28,6 +29,14 @@ const TESTS: &[Test] = &[
     ("copy_buttons", copy_buttons),
     ("removal_clears_the_data", removal_clears_the_data),
     ("try_again_reads_again", try_again_reads_again),
+    (
+        "a_waiting_card_is_read_on_request",
+        a_waiting_card_is_read_on_request,
+    ),
+    (
+        "long_names_stay_above_the_number",
+        long_names_stay_above_the_number,
+    ),
     ("breakpoints", breakpoints),
     ("keyboard", keyboard),
     ("reduced_motion", reduced_motion),
@@ -94,19 +103,19 @@ fn card(scenario: Scenario) -> VirtualCard {
     VirtualCard::new(DocumentKind::IdentityCard, scenario)
 }
 
-fn inserted() -> Message {
+fn inserted(reader: &str) -> Message {
     Message::Reader(ReaderEvent::CardInserted {
-        reader: READER.to_owned(),
+        reader: reader.to_owned(),
     })
 }
 
 /// The data of a card, as the worker reads it.
 fn read(kind: DocumentKind, scenario: Scenario) -> CardData {
     let worker = worker::spawn(move |_| Ok(VirtualCard::new(kind, scenario)));
-    worker.send(inserted());
+    worker.send(inserted(READER));
     loop {
-        let state = worker.states.recv_blocking().expect("the worker runs");
-        match state {
+        let update = worker.states.recv_blocking().expect("the worker runs");
+        match update.state {
             State::Card(data) if !matches!(data.certificates, Certificates::Pending) => {
                 return data;
             }
@@ -118,6 +127,39 @@ fn read(kind: DocumentKind, scenario: Scenario) -> CardData {
 
 fn normal() -> CardData {
     read(DocumentKind::IdentityCard, Scenario::Normal)
+}
+
+fn with_certificates(certificates: Certificates) -> CardData {
+    CardData {
+        certificates,
+        ..normal()
+    }
+}
+
+/// One certificate of the normal card. The other one is damaged.
+fn damaged() -> CardData {
+    let mut data = normal();
+    let Certificates::Read { list, .. } = &data.certificates else {
+        panic!("no certificates");
+    };
+    data.certificates = Certificates::Read {
+        list: list[..1].into(),
+        damaged: true,
+    };
+    data
+}
+
+/// The certificates of the normal card, with an end long ago. The virtual card
+/// has no expired certificate.
+fn expired() -> Vec<steel_card::Certificate> {
+    let Certificates::Read { list, .. } = normal().certificates else {
+        panic!("no certificates");
+    };
+    let mut list = list.to_vec();
+    for certificate in &mut list {
+        certificate.not_after -= steel_card::time::Duration::days(20_000);
+    }
+    list
 }
 
 // Widgets and the main loop.
@@ -238,6 +280,13 @@ fn states_without_data() -> Vec<(&'static str, State, &'static str)> {
         ),
         ("reading", State::Reading, "Reading Card…"),
         (
+            "card-waiting",
+            State::CardWaiting {
+                reader: READER.to_owned(),
+            },
+            "Card Not Read Yet",
+        ),
+        (
             "not-recognised",
             State::NotRecognised {
                 atr: vec![0x3B, 0x80, 0x80, 0x01, 0x01],
@@ -315,6 +364,21 @@ fn card_shows_the_data(application: &adw::Application) {
     data.photo = Photo::Unreadable;
     show(&window, &State::Card(data));
     assert!(!widget::<adw::Spinner>(&window, "spinner").is_mapped());
+
+    // The certificates come after the photo. They keep the same image.
+    let data = normal();
+    let mut first = data.clone();
+    first.certificates = Certificates::Pending;
+    let photo = || {
+        all::<gtk::Picture>(&window)
+            .into_iter()
+            .find_map(|p| p.paintable())
+            .expect("a photo")
+    };
+    show(&window, &State::Card(first));
+    let before = photo();
+    show(&window, &State::Card(data));
+    assert_eq!(photo(), before);
 }
 
 fn certificate_variants(application: &adw::Application) {
@@ -337,19 +401,11 @@ fn certificate_variants(application: &adw::Application) {
         "days left"
     );
 
-    // An expired certificate: the virtual card has none, so make the date old.
-    let mut data = normal();
-    let Certificates::Read { list, .. } = &data.certificates else {
-        panic!("no certificates");
-    };
-    let mut list = list.to_vec();
-    for certificate in &mut list {
-        certificate.not_after -= steel_card::time::Duration::days(20_000);
-    }
-    data.certificates = Certificates::Read {
+    let list = expired();
+    let mut data = with_certificates(Certificates::Read {
         list: list.clone().into(),
         damaged: false,
-    };
+    });
     show(&window, &State::Card(data.clone()));
     assert!(shows(&window, &translated("Expired")));
     let note = "A certificate on this card is damaged and does not show.";
@@ -457,7 +513,10 @@ fn removal_clears_the_data(application: &adw::Application) {
     let removed = State::NoCard {
         reader: READER.to_owned(),
     };
-    for state in [removed, State::NoReader, State::Reading] {
+    let waiting = State::CardWaiting {
+        reader: READER.to_owned(),
+    };
+    for state in [removed, State::NoReader, State::Reading, waiting] {
         show(&window, &State::Card(data.clone()));
         view(&window, "sign-in");
         view(&window, "card");
@@ -487,7 +546,7 @@ fn try_again_reads_again(application: &adw::Application) {
             Ok(card(Scenario::Normal))
         }
     });
-    worker.send(inserted());
+    worker.send(inserted(READER));
     let window = Window::new(application, worker);
     window.present();
     let title = translated("Card Is in Use");
@@ -508,6 +567,80 @@ fn try_again_reads_again(application: &adw::Application) {
     let person = translated("Person");
     wait_until("the card", || shows(&window, &person));
     assert_eq!(receiver.try_iter().count(), 1);
+}
+
+fn a_waiting_card_is_read_on_request(application: &adw::Application) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let worker = worker::spawn(move |reader| {
+        sender.send(reader.to_owned()).expect("the test waits");
+        Ok(card(Scenario::Normal))
+    });
+    let events = worker.clone();
+    let window = Window::new(application, worker);
+    window.present();
+    let person = translated("Person");
+    for reader in ["First Reader", "Second Reader"] {
+        events.send(inserted(reader));
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(20)).as_deref(),
+            Ok(reader)
+        );
+    }
+    wait_until("the card", || shows(&window, &person));
+
+    events.send(Message::Reader(ReaderEvent::CardRemoved {
+        reader: "Second Reader".to_owned(),
+    }));
+    let title = translated("Card Not Read Yet");
+    wait_until("the waiting card", || shows(&window, &title));
+    assert!(shows(&window, "First Reader"));
+    assert!(!shows(&window, &person));
+    pump(Duration::from_millis(300));
+    assert_eq!(receiver.try_iter().count(), 0, "read without the user");
+
+    let label = translated("_Read Card");
+    all::<gtk::Button>(&window)
+        .into_iter()
+        .find(|b| b.is_mapped() && b.label().is_some_and(|l| l == label))
+        .expect("the button")
+        .emit_clicked();
+    wait_until("the card", || shows(&window, &person));
+    assert_eq!(receiver.try_iter().collect::<Vec<_>>(), ["First Reader"]);
+}
+
+/// The names on the card picture never reach the document number.
+fn long_names_stay_above_the_number(application: &adw::Application) {
+    let window = open(application, 480, 720);
+    let number_area = |given_name: &str, surname: &str| {
+        let mut data = normal();
+        let mut identity = (*data.identity).clone();
+        identity.person.given_name = given_name.to_owned();
+        identity.person.surname = surname.to_owned();
+        data.identity = Arc::new(identity);
+        show(&window, &State::Card(data));
+        let picture = all::<gtk::Widget>(&window)
+            .into_iter()
+            .find(|w| w.type_().name() == "SteelCardPicture")
+            .expect("the card");
+        let pixels = pixels(&window, &picture);
+        let width = usize::try_from(picture.width()).expect("positive");
+        let height = usize::try_from(picture.height()).expect("positive");
+        // Right of the photo, the lowest part: the number and its label.
+        (height * 80 / 100..height)
+            .flat_map(|y| {
+                let row = &pixels[y * width * 4..(y + 1) * width * 4];
+                row[width * 42 / 100 * 4..].to_vec()
+            })
+            .collect::<Vec<u8>>()
+    };
+    let short = number_area("Ana", "Ilić");
+    let long = "Константин-Александар ".repeat(12);
+    assert!(number_area(&long, &long) == short, "long names");
+    let lines = "Ана\n".repeat(12);
+    assert!(
+        number_area(&lines, &lines) == short,
+        "names with line breaks"
+    );
 }
 
 fn breakpoints(application: &adw::Application) {
@@ -737,6 +870,30 @@ fn screenshots(application: &adw::Application) {
             identity(Scenario::CertificateExpiresSoon),
         ),
         ("sign-in-no-card", "sign-in", State::NoReader),
+        (
+            "sign-in-no-certificates",
+            "sign-in",
+            identity(Scenario::NoCertificates),
+        ),
+        (
+            "sign-in-expired",
+            "sign-in",
+            State::Card(with_certificates(Certificates::Read {
+                list: expired().into(),
+                damaged: false,
+            })),
+        ),
+        ("sign-in-damaged", "sign-in", State::Card(damaged())),
+        (
+            "sign-in-pending",
+            "sign-in",
+            State::Card(with_certificates(Certificates::Pending)),
+        ),
+        (
+            "sign-in-unreadable",
+            "sign-in",
+            State::Card(with_certificates(Certificates::Unreadable)),
+        ),
     ]);
 
     let style = adw::StyleManager::default();
