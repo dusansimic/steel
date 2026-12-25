@@ -69,14 +69,16 @@ impl Transport for PcscTransport {
                 drop(transaction.end(Disposition::LeaveCard));
                 return Ok(());
             }
-            End::Reset => match transaction.end(Disposition::ResetCard) {
-                Ok(()) => Ok(()),
-                // The transaction continues, so no other program can use the
-                // card before this second try.
-                Err((mut transaction, error)) => transaction
-                    .reconnect(ShareMode::Shared, Protocols::ANY, Disposition::UnpowerCard)
-                    .map_err(|_| error),
-            },
+            // pcsc-lite releases the lock also when the reset failed, so the
+            // transaction is over in both cases.
+            End::Reset => {
+                transaction
+                    .end(Disposition::ResetCard)
+                    .map_err(|(transaction, error)| {
+                        drop(transaction);
+                        error
+                    })
+            }
         };
         match reset {
             Ok(()) => {
@@ -85,33 +87,37 @@ impl Transport for PcscTransport {
                 let _ = card.reconnect(ShareMode::Shared, Protocols::ANY, Disposition::LeaveCard);
                 Ok(())
             }
-            Err(error) => self.unpower(error),
+            Err(error) => self.reset_again(error),
         }
     }
 }
 
 impl PcscTransport {
-    /// The last try after a failed reset: disconnect and remove the power.
-    fn unpower(&mut self, reset_error: pcsc::Error) -> Result<(), Error> {
-        let unpowered = self.card.take().is_some_and(|card| {
-            // A failed disconnect drops the card, and that tries a reset.
-            card.disconnect(Disposition::UnpowerCard).is_ok()
-        });
-        if unpowered || state_is_cleared(reset_error) {
-            Ok(())
-        } else {
-            Err(Error::ResetFailed)
+    /// The second try after a failed reset at the end of a transaction. Only two
+    /// things show that no login is left: the reader driver reports a
+    /// successful reset, or the card is not in the reader. `SCardDisconnect`
+    /// reports success also when it failed to remove the power, and a
+    /// reconnect with `SCARD_UNPOWER_CARD` ignores that failure too.
+    fn reset_again(&mut self, end_error: pcsc::Error) -> Result<(), Error> {
+        let reset =
+            self.card()?
+                .reconnect(ShareMode::Shared, Protocols::ANY, Disposition::ResetCard);
+        match reset {
+            Ok(()) => Ok(()),
+            Err(error) if is_removal(error) || is_removal(end_error) => Ok(()),
+            Err(_) => {
+                // Only cleanup: its result proves nothing.
+                if let Some(card) = self.card.take() {
+                    let _ = card.disconnect(Disposition::UnpowerCard);
+                }
+                Err(Error::ResetFailed(None))
+            }
         }
     }
 }
 
-/// True when the card cannot have a checked PIN after this error.
-fn state_is_cleared(error: pcsc::Error) -> bool {
-    use pcsc::Error::{NoSmartcard, ReaderUnavailable, RemovedCard, ResetCard, UnpoweredCard};
-    matches!(
-        error,
-        NoSmartcard | RemovedCard | ReaderUnavailable | ResetCard | UnpoweredCard
-    )
+fn is_removal(error: pcsc::Error) -> bool {
+    matches!(error, pcsc::Error::RemovedCard | pcsc::Error::NoSmartcard)
 }
 
 impl Drop for PcscTransport {

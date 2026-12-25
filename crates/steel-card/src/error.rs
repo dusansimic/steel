@@ -27,10 +27,12 @@ pub enum Error {
     /// another program is active.
     #[error("another program is logged in to the card")]
     AlreadyVerified,
-    /// The operation itself was successful, for example the PIN is changed. But
-    /// the card can still accept a signature without the PIN.
+    /// The card did not reset at the end of an operation, so it can still accept
+    /// a signature without the PIN. `None` means that the operation itself was
+    /// successful, for example the PIN is changed. Else the value is the error
+    /// of the operation, for example [`Error::WrongPin`].
     #[error("the card did not reset, remove it from the reader")]
-    ResetFailed,
+    ResetFailed(#[source] Option<Box<Error>>),
     #[error("malformed data on the card: {0}")]
     Malformed(&'static str),
     #[error("the card answered {status:04X} to {command}")]

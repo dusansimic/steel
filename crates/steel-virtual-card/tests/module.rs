@@ -9,7 +9,7 @@ use rsa::pkcs8::DecodePublicKey;
 use rsa::signature::hazmat::PrehashVerifier;
 use sha2::Sha256;
 use steel_card::{Card, DocumentKind};
-use steel_virtual_card::{Scenario, VirtualCard};
+use steel_virtual_card::{Received, Scenario, VirtualCard};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
 use common::bytes;
@@ -31,7 +31,8 @@ impl Module {
     /// The data of a command that must succeed.
     fn ok(&mut self, command: &str) -> Vec<u8> {
         let (data, status) = self.send(&bytes(command));
-        assert_eq!(status, 0x9000, "{command}");
+        // `Debug` of the record shows only the header.
+        assert_eq!(status, 0x9000, "{:?}", Received(bytes(command)));
         data
     }
 

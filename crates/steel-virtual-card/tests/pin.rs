@@ -459,10 +459,10 @@ fn a_count_above_three_is_an_error() {
 fn a_failed_reset_is_an_error() {
     for action in ACTIONS {
         let mut card = plain(virtual_card(Scenario::Normal));
-        card.end_error = Some(Error::ResetFailed);
+        card.end_error = Some(Error::ResetFailed(None));
         assert!(matches!(
             run(&mut card, action, PIN, Refuse),
-            Err(Error::ResetFailed)
+            Err(Error::ResetFailed(None))
         ));
         // The PIN operation ran one time and is not repeated.
         let expected = if matches!(action, Action::Change) {
@@ -472,12 +472,25 @@ fn a_failed_reset_is_an_error() {
         };
         assert_eq!(pin_commands(&card.sent), expected, "{action:?}");
 
-        // The error of the operation stays the main error.
+        // The caller also gets the attempts that are left.
         let mut card = plain(virtual_card(Scenario::Normal));
-        card.end_error = Some(Error::ResetFailed);
-        assert!(matches!(
-            run(&mut card, action, "9999", Refuse),
-            Err(Error::WrongPin { .. })
-        ));
+        card.end_error = Some(Error::ResetFailed(None));
+        let Err(Error::ResetFailed(Some(cause))) = run(&mut card, action, "9999", Refuse) else {
+            panic!("no failed reset with a cause in {action:?}");
+        };
+        assert!(matches!(*cause, Error::WrongPin { attempts_left: 2 }));
     }
+}
+
+#[test]
+fn a_failed_signature_and_a_failed_reset() {
+    let mut card = Tamper::new(virtual_card(Scenario::Normal), |command, _| {
+        (command[1] == 0x2A).then(|| Ok(vec![0x6F, 0x00]))
+    });
+    card.end_error = Some(Error::ResetFailed(None));
+    let Err(Error::ResetFailed(Some(cause))) = run(&mut card, Action::Sign, PIN, Refuse) else {
+        panic!("no failed reset with a cause");
+    };
+    assert!(matches!(*cause, Error::Status { status: 0x6F00, .. }));
+    assert!(card.card.is_verified());
 }

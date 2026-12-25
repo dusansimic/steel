@@ -26,7 +26,8 @@ pub trait Transport {
     /// Runs `operation` one time in a transaction and then ends it as `end`
     /// says. An error means one of two things. The transaction did not start
     /// and `operation` did not run. Or `operation` ran, the end was
-    /// [`End::Reset`] and the card did not reset: [`Error::ResetFailed`].
+    /// [`End::Reset`] and the card did not reset: [`Error::ResetFailed`] without a
+    /// cause.
     fn transaction(
         &mut self,
         end: End,

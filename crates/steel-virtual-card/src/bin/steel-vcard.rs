@@ -1,7 +1,9 @@
 //! A virtual card for `vpcd`. Write `remove` or `insert` to standard input to
-//! move the card. The log file gets each command as a JSON line. A command with
-//! a PIN shows only the result of the comparison, not the PIN.
+//! move the card. The log file gets one JSON line for each command: its header,
+//! its length and the status word of the answer, and for a command with a PIN
+//! the result of the comparison. It never gets the data of a command.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead, Write};
 use std::net::{Shutdown, TcpStream};
@@ -74,19 +76,20 @@ fn document(name: &str) -> Option<DocumentKind> {
     })
 }
 
-/// A command as a JSON line. A PIN must not go to a file.
+/// A command as a JSON line. The data can be a PIN, so it must not go to a file.
 fn log_line(command: &Received, status: u16) -> String {
-    if !command.carries_pin() {
-        return format!(r#"{{"command":"{}"}}"#, command.hex());
+    let mut header = String::new();
+    for byte in command.0.iter().take(4) {
+        let _ = write!(header, "{byte:02X}");
     }
-    let header = Received(command.0[..4].to_vec()).hex();
-    let length = command.0.len() - 5;
+    let length = command.0.len();
     let pin = match status {
-        0x9000 => "correct",
-        0x63C0..=0x63CF => "wrong",
-        _ => "not checked",
+        _ if !command.carries_pin() => "",
+        0x9000 => r#","pin":"correct""#,
+        0x63C0..=0x63CF => r#","pin":"wrong""#,
+        _ => r#","pin":"not checked""#,
     };
-    format!(r#"{{"header":"{header}","length":{length},"pin":"{pin}"}}"#)
+    format!(r#"{{"header":"{header}","length":{length},"status":"{status:04X}"{pin}}}"#)
 }
 
 struct Reader {
@@ -195,7 +198,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_log_has_no_pin() {
+    fn the_log_has_no_command_data() {
         let verify = Received(b"\x00\x20\x00\x80\x08\x31\x32\x33\x34\0\0\0\0".to_vec());
         for (status, result) in [
             (0x9000, "correct"),
@@ -204,15 +207,20 @@ mod tests {
         ] {
             assert_eq!(
                 log_line(&verify, status),
-                format!(r#"{{"header":"00200080","length":8,"pin":"{result}"}}"#)
+                format!(
+                    r#"{{"header":"00200080","length":13,"status":"{status:04X}","pin":"{result}"}}"#
+                )
             );
         }
-        let change = Received([&[0x00, 0x24, 0x00, 0x80, 0x10][..], &[0x31; 16]].concat());
+        let select = Received(vec![0x00, 0xA4, 0x00, 0x00, 0x02, 0x71, 0x02]);
         assert_eq!(
-            log_line(&change, 0x9000),
-            r#"{"header":"00240080","length":16,"pin":"correct"}"#
+            log_line(&select, 0x9000),
+            r#"{"header":"00A40000","length":7,"status":"9000"}"#
         );
-        let state = Received(vec![0x00, 0x20, 0x00, 0x80]);
-        assert_eq!(log_line(&state, 0x63C3), r#"{"command":"00200080"}"#);
+        // A short or empty message has no complete header.
+        assert_eq!(
+            log_line(&Received(vec![0x00]), 0x6700),
+            r#"{"header":"00","length":1,"status":"6700"}"#
+        );
     }
 }

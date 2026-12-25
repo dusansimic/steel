@@ -195,13 +195,14 @@ impl<T: Transport> Card<T> {
                 result = Some(operation(&mut Session::new(channel)));
             }
         });
-        match result {
-            // The error of the operation is more important than a failed reset.
-            Some(Err(error)) => Err(error),
-            result => {
-                ended?;
-                result.expect("a successful transaction runs its operation")
+        match (ended, result) {
+            // The caller must know both: the card can still be logged in, and
+            // why the operation failed.
+            (Err(Error::ResetFailed(_)), Some(Err(cause))) => {
+                Err(Error::ResetFailed(Some(Box::new(cause))))
             }
+            (Err(error), _) => Err(error),
+            (Ok(()), result) => result.expect("a successful transaction runs its operation"),
         }
     }
 }

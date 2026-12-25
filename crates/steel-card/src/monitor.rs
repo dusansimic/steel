@@ -75,9 +75,10 @@ impl fmt::Debug for Canceller {
 pub struct Monitor {
     shared: Arc<Shared>,
     context: Option<Context>,
-    /// The states of the readers, as PC/SC last reported them. Keep these
-    /// values: they are the input for the next wait, with the card counter
-    /// that [`State`] does not have.
+    /// First the state of the reader list, then the state of each reader, as
+    /// PC/SC last reported them. Keep these values: they are the input for the
+    /// next wait, with the event counters that [`State`] does not have. Empty
+    /// without a context.
     states: Vec<ReaderState>,
     tracker: Tracker,
     events: VecDeque<ReaderEvent>,
@@ -144,12 +145,13 @@ impl Monitor {
 
     /// Waits for one change and queues its events.
     fn update(&mut self) -> Result<(), pcsc::Error> {
-        let context = match &self.context {
-            Some(context) => context.clone(),
-            None => self
-                .context
-                .insert(Context::establish(Scope::User)?)
-                .clone(),
+        let context = if let Some(context) = &self.context {
+            context.clone()
+        } else {
+            let context = Context::establish(Scope::User)?;
+            // Before the first list of the readers, so no change is lost.
+            self.states = vec![reader_list_state(&context)?];
+            self.context.insert(context).clone()
         };
         let names = match context.list_readers_owned() {
             Err(pcsc::Error::NoReadersAvailable) => Vec::new(),
@@ -157,34 +159,23 @@ impl Monitor {
         };
 
         // Keep the state of each reader that is still there.
-        let mut known = std::mem::take(&mut self.states);
-        self.states = names
-            .iter()
-            .map(
-                |name| match known.iter().position(|s| s.name() == name.as_c_str()) {
-                    Some(index) => known.swap_remove(index),
-                    None => ReaderState::new(name.clone(), State::UNAWARE),
-                },
-            )
-            .collect();
+        let mut known = self.states.split_off(1);
+        self.states.extend(names.iter().map(|name| {
+            match known.iter().position(|s| s.name() == name.as_c_str()) {
+                Some(index) => known.swap_remove(index),
+                None => ReaderState::new(name.clone(), State::UNAWARE),
+            }
+        }));
 
         // A change in the list must show now, not after the next change.
         let list_changed = !self.tracker.same_readers(&names);
         let all_known = self
             .states
             .iter()
+            .skip(1)
             .all(|state| state.current_state() != State::UNAWARE);
         if !(list_changed && all_known) {
-            // PC/SC reports a new or removed reader on this special name. The
-            // high word of its state is the number of readers.
-            let count = u64::try_from(names.len()).unwrap_or_default();
-            self.states.push(ReaderState::new(
-                PNP_NOTIFICATION(),
-                State::from_bits_retain(count << 16),
-            ));
-            let result = self.wait(&context);
-            self.states.pop();
-            match result {
+            match self.wait(&context) {
                 Ok(()) => {}
                 // A reader went away after the list. Read the list again.
                 Err(pcsc::Error::Timeout | pcsc::Error::Cancelled | pcsc::Error::UnknownReader) => {
@@ -202,6 +193,7 @@ impl Monitor {
         let readers = self
             .states
             .iter()
+            .skip(1)
             .map(|state| Reader {
                 name: state.name().to_owned(),
                 present: state.current_state().contains(State::PRESENT),
@@ -226,6 +218,20 @@ impl Monitor {
         self.shared.changed.notify_all();
         result
     }
+}
+
+/// PC/SC reports added and removed readers on a special name. The high word of
+/// its state counts these events, not the readers. A wait with another number
+/// returns at once, so ask for the current number first.
+fn reader_list_state(context: &Context) -> Result<ReaderState, pcsc::Error> {
+    let mut states = [ReaderState::new(PNP_NOTIFICATION(), State::UNAWARE)];
+    match context.get_status_change(Duration::ZERO, &mut states) {
+        Ok(()) | Err(pcsc::Error::Timeout) => {}
+        Err(error) => return Err(error),
+    }
+    let [mut state] = states;
+    state.sync_current_state();
+    Ok(state)
 }
 
 struct Reader {

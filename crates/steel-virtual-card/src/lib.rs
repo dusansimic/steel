@@ -80,13 +80,6 @@ impl Received {
     pub fn carries_pin(&self) -> bool {
         matches!(self.0.get(1), Some(0x20 | 0x24)) && self.0.len() > 5
     }
-
-    /// All bytes as hexadecimal text, also a PIN. Do not write it anywhere for
-    /// a command that [carries a PIN](Received::carries_pin).
-    #[must_use]
-    pub fn hex(&self) -> String {
-        hex(&self.0)
-    }
 }
 
 fn hex(bytes: &[u8]) -> String {
