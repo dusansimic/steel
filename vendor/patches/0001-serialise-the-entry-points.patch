@@ -1,0 +1,72 @@
+Serialise the entry points of the module
+
+Upstream: ubavic/srb-id-pkcs11 at 7a1190ae50818287c68ae33576f86f28e1282ad4.
+
+SessionState.getSession returns a pointer into a hash map after it releases the
+lock of the map. The entry points hold the module lock only shared. So, while
+C_Sign uses the pointer, another thread can open a session (the map moves to new
+memory and the old memory is unmapped) or close the session. This is a use after
+free in the process of the browser. The reader table has the same problem:
+newSession reads it without its lock.
+
+The patch makes each "shared" hold of the module lock exclusive. It changes one
+file (and one line of a test), and it also covers entry points that upstream
+adds later. It also stops the CKR_FUNCTION_FAILED that the inner locks give to
+a second thread. Without the patch, tests/stack/threads.py stops with a
+segmentation fault in C_Sign.
+
+diff --git a/src/ModuleState.zig b/src/ModuleState.zig
+index 41faf4e..0a3fcf1 100644
+--- a/src/ModuleState.zig
++++ b/src/ModuleState.zig
+@@ -3,11 +3,36 @@ const pcsc = @import("pcsc");
+ 
+ const SessionState = @import("session/SessionState.zig").SessionState;
+ 
++// The entry points take this lock "shared", but they use pointers into the
++// session table and the reader table after those tables are unlocked. Another
++// thread can then move or free the entry. So "shared" is exclusive here: one
++// entry point runs at a time. The card does one command at a time in any case.
++// C_WaitForSlotEvent does not take the lock.
++pub const CallLock = struct {
++    exclusive: std.Io.RwLock = .init,
++
++    pub fn lockSharedUncancelable(self: *CallLock, io: std.Io) void {
++        self.exclusive.lockUncancelable(io);
++    }
++
++    pub fn unlockShared(self: *CallLock, io: std.Io) void {
++        self.exclusive.unlock(io);
++    }
++
++    pub fn tryLock(self: *CallLock, io: std.Io) bool {
++        return self.exclusive.tryLock(io);
++    }
++
++    pub fn unlock(self: *CallLock, io: std.Io) void {
++        self.exclusive.unlock(io);
++    }
++};
++
+ pub fn ModuleState(comptime Card: type) type {
+     return struct {
+         initialized: bool,
+         allocator: std.mem.Allocator,
+-        lock: std.Io.RwLock = std.Io.RwLock.init,
++        lock: CallLock = .{},
+         io: std.Io = std.Io.Threaded.global_single_threaded.io(),
+         smart_card_client: pcsc.Client = undefined,
+         sessions: SessionState(Card) = undefined,
+diff --git a/src/tests/p11_general.tests.zig b/src/tests/p11_general.tests.zig
+index f86a544..701b0c0 100644
+--- a/src/tests/p11_general.tests.zig
++++ b/src/tests/p11_general.tests.zig
+@@ -13,7 +13,7 @@ const test_helpers = @import("test.helper.zig");
+ /// must not be passed to `test_helpers.deinitTestingState`.
+ fn newLifecycleState() ModuleState(HealthyCard) {
+     return .{
+-        .lock = std.Io.RwLock.init,
++        .lock = .{},
+         .initialized = false,
+         .allocator = std.testing.allocator,
+         .io = std.testing.io,

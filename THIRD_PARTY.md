@@ -57,6 +57,33 @@ Copyright (c) 2026 Semyon Ivanov
 Used in `crates/steel-card` and `crates/steel-virtual-card`: the format of the
 index, object and public key files that connect a certificate with its key.
 
+A copy of its source is in `vendor/srb-id-pkcs11/`, with its licence. Steel
+builds the PKCS#11 module for the browser from it, with the changes in
+`vendor/patches/`.
+
+## pcsc-z and base-z
+
+<https://github.com/ubavic/pcsc-z> (a fork of
+<https://github.com/kofi-q/pcsc-z>) and <https://github.com/kofi-q/base-z>, MIT
+License.
+
+Copies of their sources are in `vendor/zig-packages/`, with their licences. The
+PKCS#11 module contains code from them. `base-z` also has a changed copy of the
+documentation tool of Zig (`src/autodoc/`, MIT License, Zig contributors), which
+the module does not contain.
+
+```
+Copyright (c) Nana Kofi Ohene-Adu
+```
+
+## Zig
+
+The PKCS#11 module contains parts of the Zig standard library, MIT License.
+
+```
+Copyright (c) Zig contributors
+```
+
 ## MIT License
 
 This text applies to the MIT projects above, each with its copyright line.

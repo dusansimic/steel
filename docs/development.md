@@ -25,7 +25,9 @@ mise run ci
 | `mise run test`     | Unit and integration tests, coverage in `test-output/coverage/`             |
 | `mise run test:gui` | Interface tests in a virtual X server, screenshots in `test-output/screenshots/`, sample PDF files in `test-output/pdf/` |
 | `mise run test:e2e` | The real program with `pcscd` and a virtual card, in `test-output/e2e/`     |
-| `mise run ci`       | `lint` and the three test tasks, the same as GitHub                         |
+| `mise run module`   | Builds the PKCS#11 module for x86_64 and aarch64                            |
+| `mise run test:stack` | Tests the module with `pcscd`, p11-kit and NSS                            |
+| `mise run ci`       | All checks above, the same as GitHub                                        |
 | `mise run shell`    | A shell in the container                                                    |
 
 Arguments after the task name go to the command. For example,
@@ -91,6 +93,35 @@ then:
 ```sh
 cargo test -p steel-virtual-card --test pcscd -- --ignored
 ```
+
+## The PKCS#11 module
+
+`mise run module` builds `libsrb-id-pkcs11.so` from `vendor/`, with the patches
+in `vendor/patches/` (see `vendor/README.md`), without network. The results are in
+`target/module/x86_64/` and `target/module/aarch64/`. The browser of the host
+loads the module, so it needs only `libpcsclite.so.1` and glibc 2.28 or newer.
+`build-aux/check-module.sh` checks this after each build.
+
+## The stack test
+
+`mise run test:stack` runs the test with `pcscd` from the section above. Then it
+logs in as a browser does: `pcscd`, the virtual reader, the virtual card, the
+module, p11-kit and NSS, to a TLS 1.2 server that asks for a client
+certificate. The list of commands that the card received is the proof. The logs
+are in `test-output/stack/`. The test needs root in the container.
+
+`tests/stack/threads.py` uses the module from many threads, as a browser can.
+Without the patch in `vendor/patches/`, it stops with a segmentation fault.
+
+- p11-kit ignores the module files of the user root. So the programs that use
+  the card run as another user.
+- The virtual card of this test keeps the PIN check when a program selects the
+  application again. NSS asks for the token after the login, and the module then
+  selects the application. Only a test with a real card shows that the real card
+  does the same.
+- `tstclnt -w` and `-W` answer each PIN request of NSS with the same PIN. With a
+  wrong PIN, this locks the card. So the test types the PIN on a terminal, one
+  time. Never give a stored PIN to a program that uses NSS.
 
 ## The container
 
