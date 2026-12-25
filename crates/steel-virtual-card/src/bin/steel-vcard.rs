@@ -1,10 +1,12 @@
 //! A virtual card for `vpcd`. Write `remove` or `insert` to standard input to
 //! move the card. The log file gets one JSON line for each command: its header,
 //! its length and the status word of the answer, and for a command with a PIN
-//! the result of the comparison. It never gets the data of a command.
+//! the result of the comparison. It never gets the data of a command. With
+//! `--ca`, a test certificate authority issues the certificates of the card, and
+//! the file gets the certificate of the authority in DER.
 
 use std::fmt::Write as _;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufRead, Write};
 use std::net::{Shutdown, TcpStream};
 use std::process::ExitCode;
@@ -17,6 +19,7 @@ use steel_virtual_card::{Received, Scenario, VirtualCard, vpcd};
 
 const USAGE: &str = "\
 usage: steel-vcard [--scenario NAME] [--document NAME] [--log FILE] [--address HOST:PORT]
+                   [--ca FILE]
 scenarios: normal no-certificates one-attempt-left locked unknown-atr unknown-card
            damaged-file removed-after=N expired-document certificate-expires-soon
            login-survives-selection
@@ -27,6 +30,7 @@ struct Options {
     document: DocumentKind,
     log: Option<String>,
     address: String,
+    ca: Option<String>,
 }
 
 impl Options {
@@ -36,6 +40,7 @@ impl Options {
             document: DocumentKind::IdentityCard,
             log: None,
             address: vpcd::DEFAULT_ADDRESS.to_owned(),
+            ca: None,
         };
         while let Some(name) = arguments.next() {
             let value = arguments.next()?;
@@ -44,6 +49,7 @@ impl Options {
                 "--document" => options.document = document(&value)?,
                 "--log" => options.log = Some(value),
                 "--address" => options.address = value,
+                "--ca" => options.ca = Some(value),
                 _ => return None,
             }
         }
@@ -149,12 +155,17 @@ impl Reader {
 
 fn run(options: Options) -> io::Result<()> {
     let log = options.log.map(File::create).transpose()?;
+    let card = match options.ca {
+        Some(path) => {
+            let (card, authority) = VirtualCard::with_authority(options.document, options.scenario);
+            fs::write(path, authority)?;
+            card
+        }
+        None => VirtualCard::new(options.document, options.scenario),
+    };
     let mut reader = Reader {
         address: options.address,
-        card: Arc::new(Mutex::new(VirtualCard::new(
-            options.document,
-            options.scenario,
-        ))),
+        card: Arc::new(Mutex::new(card)),
         log: Arc::new(Mutex::new(log)),
         connection: None,
     };

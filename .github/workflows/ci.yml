@@ -49,6 +49,39 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run lint
 
+  stack:
+    name: stack
+    needs: image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }} # zizmor: ignore[unpinned-images] a digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Also the module for aarch64, which the stack test does not build.
+      - run: mise run module
+      - run: mise run test:stack
+      # The persons and the certificates are made for the test.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: stack-logs
+          path: test-output/stack
+          retention-days: 7
+          if-no-files-found: warn
+
   unit:
     name: unit
     needs: image
@@ -210,7 +243,7 @@ jobs:
   # cancelled.
   ci-ok:
     name: ci-ok
-    needs: [image, lint, unit, gui, e2e, flatpak, flatpak-test]
+    needs: [image, lint, unit, gui, e2e, stack, flatpak, flatpak-test]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 15

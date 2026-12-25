@@ -2,8 +2,8 @@
 
 use getrandom::SysRng;
 use rcgen::{
-    CertificateParams, DnType, DnValue, KeyUsagePurpose, PKCS_RSA_SHA256, PublicKeyData,
-    SerialNumber, SignatureAlgorithm, SigningKey,
+    BasicConstraints, CertificateParams, DistinguishedName, DnType, DnValue, IsCa, Issuer,
+    KeyUsagePurpose, PKCS_RSA_SHA256, PublicKeyData, SerialNumber, SignatureAlgorithm, SigningKey,
 };
 use rsa::pkcs1::EncodeRsaPublicKey;
 use rsa::signature::{SignatureEncoding, Signer};
@@ -21,43 +21,89 @@ pub(crate) struct Key {
     pub certificate: Vec<u8>,
 }
 
-impl Key {
-    fn new(
-        id: [u8; 2],
-        usages: &[KeyUsagePurpose],
-        serial: u64,
-        not_after: OffsetDateTime,
-    ) -> Self {
-        let private = PrivateKey::new(&mut SysRng, BITS).expect("key generation works");
+/// The name of a certificate with these parts after the country.
+fn name(parts: &[(DnType, &str)]) -> DistinguishedName {
+    let country = "RS".try_into().expect("two letters are printable");
+    let mut name = DistinguishedName::new();
+    name.push(DnType::CountryName, DnValue::PrintableString(country));
+    for (kind, value) in parts {
+        name.push(kind.clone(), *value);
+    }
+    name
+}
+
+fn private_key() -> PrivateKey {
+    PrivateKey::new(&mut SysRng, BITS).expect("key generation works")
+}
+
+/// A test certificate authority, as the police is one for real cards.
+pub(crate) struct Authority {
+    pub certificate: Vec<u8>,
+    issuer: Issuer<'static, Signing>,
+}
+
+impl Authority {
+    pub fn new() -> Self {
         let mut params = CertificateParams::default();
-        params.distinguished_name = rcgen::DistinguishedName::new();
-        // PKCS#11 modules for this card expect a name of more than 127 bytes
-        // with the common name at the end.
-        let country = "RS".try_into().expect("two letters are printable");
-        let name = &mut params.distinguished_name;
-        name.push(DnType::CountryName, DnValue::PrintableString(country));
-        name.push(DnType::OrganizationName, "Steel test");
-        name.push(DnType::OrganizationalUnitName, "Steel virtual card");
-        name.push(DnType::CustomDnType(vec![2, 5, 4, 4]), "Петровић");
-        name.push(DnType::CustomDnType(vec![2, 5, 4, 42]), "Милица");
-        name.push(DnType::CommonName, "Милица Петровић");
-        params.key_usages = usages.to_vec();
-        params.serial_number = Some(SerialNumber::from(serial));
-        params.not_before = OffsetDateTime::now_utc() - Duration::days(365);
-        params.not_after = not_after;
-        let public = PublicKey::from(&private);
-        let signer = Signing {
-            public_der: public
-                .to_pkcs1_der()
-                .expect("a generated key encodes")
-                .into_vec(),
-            key: pkcs1v15::SigningKey::new(private.clone()),
-        };
+        // PKCS#11 modules for this card expect a name of more than 127 bytes.
+        params.distinguished_name = name(&[
+            (DnType::OrganizationName, "Steel test"),
+            (
+                DnType::OrganizationalUnitName,
+                "Certificate authority only for the tests of the Steel virtual card",
+            ),
+            (DnType::CommonName, "Steel test CA"),
+        ]);
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+        params.serial_number = Some(SerialNumber::from(1));
+        params.not_before = OffsetDateTime::now_utc() - Duration::days(2 * 365);
+        params.not_after = OffsetDateTime::now_utc() + Duration::days(10 * 365);
+        let signer = Signing::new(&private_key());
         let certificate = params
             .self_signed(&signer)
             .expect("the certificate parameters are correct")
             .der()
             .to_vec();
+        Self {
+            certificate,
+            issuer: Issuer::new(params, signer),
+        }
+    }
+}
+
+impl Key {
+    /// Without an authority, the key signs its own certificate.
+    fn new(
+        id: [u8; 2],
+        usages: &[KeyUsagePurpose],
+        serial: u64,
+        not_after: OffsetDateTime,
+        authority: Option<&Authority>,
+    ) -> Self {
+        let private = private_key();
+        let mut params = CertificateParams::default();
+        // PKCS#11 modules for this card expect a name of more than 127 bytes
+        // with the common name at the end.
+        params.distinguished_name = name(&[
+            (DnType::OrganizationName, "Steel test"),
+            (DnType::OrganizationalUnitName, "Steel virtual card"),
+            (DnType::CustomDnType(vec![2, 5, 4, 4]), "Петровић"),
+            (DnType::CustomDnType(vec![2, 5, 4, 42]), "Милица"),
+            (DnType::CommonName, "Милица Петровић"),
+        ]);
+        params.key_usages = usages.to_vec();
+        params.serial_number = Some(SerialNumber::from(serial));
+        params.not_before = OffsetDateTime::now_utc() - Duration::days(365);
+        params.not_after = not_after;
+        let signer = Signing::new(&private);
+        let certificate = match authority {
+            Some(authority) => params.signed_by(&signer, &authority.issuer),
+            None => params.self_signed(&signer),
+        }
+        .expect("the certificate parameters are correct")
+        .der()
+        .to_vec();
         Self {
             id,
             private,
@@ -109,7 +155,7 @@ impl Key {
 }
 
 /// The login key and the signature key.
-pub(crate) fn generate(signature_expires_soon: bool) -> Vec<Key> {
+pub(crate) fn generate(signature_expires_soon: bool, authority: Option<&Authority>) -> Vec<Key> {
     let now = OffsetDateTime::now_utc();
     let later = now + Duration::days(5 * 365);
     let signature_end = if signature_expires_soon {
@@ -126,12 +172,14 @@ pub(crate) fn generate(signature_expires_soon: bool) -> Vec<Key> {
             ],
             1001,
             later,
+            authority,
         ),
         Key::new(
             [0x60, 0x19],
             &[KeyUsagePurpose::ContentCommitment],
             1002,
             signature_end,
+            authority,
         ),
     ]
 }
@@ -139,6 +187,18 @@ pub(crate) fn generate(signature_expires_soon: bool) -> Vec<Key> {
 struct Signing {
     public_der: Vec<u8>,
     key: pkcs1v15::SigningKey<Sha256>,
+}
+
+impl Signing {
+    fn new(private: &PrivateKey) -> Self {
+        Self {
+            public_der: PublicKey::from(private)
+                .to_pkcs1_der()
+                .expect("a generated key encodes")
+                .into_vec(),
+            key: pkcs1v15::SigningKey::new(private.clone()),
+        }
+    }
 }
 
 impl PublicKeyData for Signing {

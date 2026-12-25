@@ -4,6 +4,14 @@
 description = "Get or build the development container"
 run = "build-aux/in-container.sh --setup"
 
+[module]
+description = "Build the PKCS#11 module for x86_64 and aarch64"
+run = "build-aux/in-container.sh build-aux/build-module.sh"
+
+["test:stack"]
+description = "Test the module with pcscd, the virtual card, p11-kit and NSS"
+run = "build-aux/in-container.sh build-aux/test-stack.sh"
+
 [lint]
 description = "Check the format, the code, the dependencies and the workflows"
 run = "build-aux/in-container.sh build-aux/lint.sh"
@@ -31,6 +39,8 @@ run = [
     { task = "test" },
     { task = "test:gui" },
     { task = "test:e2e" },
+    { task = "module" },
+    { task = "test:stack" },
 ]
 
 [shell]

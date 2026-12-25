@@ -15,7 +15,7 @@ use std::fmt::{self, Write as _};
 use steel_card::{Channel, DocumentKind, End, Error, Transport};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::keys::Key;
+use crate::keys::{Authority, Key};
 
 /// The PIN of a new virtual card.
 pub const PIN: &str = "1234";
@@ -184,12 +184,27 @@ impl fmt::Debug for VirtualCard {
 }
 
 impl VirtualCard {
-    /// Makes a card. Scenarios with certificates generate two RSA keys.
+    /// Makes a card. Scenarios with certificates generate two RSA keys. The
+    /// certificates are self-signed.
     #[must_use]
     pub fn new(kind: DocumentKind, scenario: Scenario) -> Self {
+        Self::build(kind, scenario, None)
+    }
+
+    /// Makes a card with certificates from a new test certificate authority,
+    /// for a server that checks them. Returns the card and the DER certificate
+    /// of the authority.
+    #[must_use]
+    pub fn with_authority(kind: DocumentKind, scenario: Scenario) -> (Self, Vec<u8>) {
+        let authority = Authority::new();
+        let card = Self::build(kind, scenario, Some(&authority));
+        (card, authority.certificate)
+    }
+
+    fn build(kind: DocumentKind, scenario: Scenario, authority: Option<&Authority>) -> Self {
         let keys = match scenario {
             Scenario::NoCertificates | Scenario::UnknownCard => Vec::new(),
-            _ => keys::generate(scenario == Scenario::CertificateExpiresSoon),
+            _ => keys::generate(scenario == Scenario::CertificateExpiresSoon, authority),
         };
         let mut pin = Zeroizing::new([0; 8]);
         pin[..PIN.len()].copy_from_slice(PIN.as_bytes());
