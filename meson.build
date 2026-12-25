@@ -27,8 +27,10 @@ subdir('app')
 subdir('data')
 subdir('po')
 
-install_data('LICENSE', 'THIRD_PARTY.md',
-  install_dir: get_option('datadir') / 'licenses' / meson.project_name())
+# The licence of Steel and the notices of all software that is in it. Flatpak
+# wants them in the directory with the application ID.
+install_data('LICENSE', 'THIRD_PARTY.md', 'data/licences.txt',
+  install_dir: get_option('datadir') / 'licenses' / 'me.dusansimic.Steel')
 
 gnome.post_install(
   gtk_update_icon_cache: true,

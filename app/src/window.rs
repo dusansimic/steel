@@ -12,7 +12,7 @@ use crate::pin_change::PinChange;
 use crate::sign_in_page::SignInPage;
 use crate::signing::{self, Signing};
 use crate::worker::{Insertion, Message, Update, Worker};
-use crate::{State, portals, present, window_state};
+use crate::{State, menu_names, portals, present, window_state};
 
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
@@ -26,6 +26,8 @@ mod imp {
         pub toasts: TemplateChild<adw::ToastOverlay>,
         #[template_child]
         pub views: TemplateChild<adw::ViewStack>,
+        #[template_child]
+        pub menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub card_page: TemplateChild<CardPage>,
         #[template_child]
@@ -69,6 +71,7 @@ mod imp {
             self.pin_change.add_actions(&self.obj());
             browser::add_actions(&self.obj());
             window_state::restore(&*self.obj());
+            menu_names::name_menu_items(&self.menu_button);
         }
 
         fn dispose(&self) {

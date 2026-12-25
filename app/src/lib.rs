@@ -11,6 +11,7 @@
 // The `imp` modules of gtk-rs take the imports of their parent.
 #![allow(clippy::wildcard_imports)]
 
+mod about;
 mod application;
 mod bridge;
 mod browser;
@@ -21,6 +22,7 @@ mod certificate_dialog;
 #[cfg(feature = "demo")]
 pub mod demo;
 mod export;
+mod menu_names;
 pub mod photo;
 mod pin_change;
 mod pin_dialog;
@@ -47,6 +49,18 @@ pub use state::{CardData, Certificates, Failure, Photo, State};
 pub use window::Window;
 
 use gtk::prelude::*;
+
+/// Tells a screen reader `text`. GTK drops an announcement of a widget that is
+/// not on the screen, so the window says it.
+fn announce(
+    widget: &impl IsA<gtk::Widget>,
+    text: &str,
+    priority: gtk::AccessibleAnnouncementPriority,
+) {
+    if let Some(window) = widget.root() {
+        window.upcast_ref::<gtk::Widget>().announce(text, priority);
+    }
+}
 
 /// False when the user asks for less motion.
 fn motion_allowed(widget: &impl IsA<gtk::Widget>) -> bool {

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: steel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 10:55+0000\n"
+"POT-Creation-Date: 2026-12-25 15:03+0000\n"
 "PO-Revision-Date: 2026-12-25 12:00+0100\n"
 "Last-Translator: Dušan Simić\n"
 "Language-Team: Serbian\n"
@@ -16,47 +16,178 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-#: app/src/application.rs:89
+#: app/src/about.rs:22
 msgid "translator-credits"
 msgstr "Dušan Simić"
 
-#: app/src/card_page.rs:100
+#: app/src/about.rs:29
+msgid "_Licences of Other Software"
+msgstr "_Licence drugog softvera"
+
+#: app/src/about.rs:46
+msgid "Code From Other Projects"
+msgstr "Izvorni kod iz drugih projekata"
+
+#: app/src/about.rs:61
+msgid "The browser module is in the public domain (the Unlicense)."
+msgstr "Modul za pregledač je javno dobro (licenca Unlicense)."
+
+#: app/src/about.rs:77
+msgid "Rust Libraries"
+msgstr "Rust biblioteke"
+
+#: app/src/about.rs:81
+msgid ""
+"Steel contains the Rust standard library and libraries such as gtk-rs and "
+"tungstenite. Their licences and copyright notices are under “Details”."
+msgstr ""
+"Steel sadrži standardnu biblioteku jezika Rust i biblioteke kao što su gtk-"
+"rs i tungstenite. Njihove licence i obaveštenja o autorskim pravima su pod "
+"„Pojedinosti“."
+
+#: app/src/about.rs:88
+msgid "Licences of Other Software"
+msgstr "Licence drugog softvera"
+
+#: app/src/application.rs:56
+msgid "Accept the test portal of the tax administration"
+msgstr "Prihvati probni portal Poreske uprave"
+
+#: app/src/browser.rs:70
+msgid "Install Browser Support?"
+msgstr "Instalirati podršku za pregledač?"
+
+#: app/src/browser.rs:72
+msgid ""
+"The browser needs it to use your card for eUprava. Steel writes two files in "
+"your home folder. An administrator password is not necessary."
+msgstr ""
+"Pregledaču je ova podrška potrebna da bi koristio vašu karticu za eUpravu. "
+"Steel upisuje dve datoteke u vašu ličnu fasciklu. Administratorska lozinka "
+"nije potrebna."
+
+#: app/src/browser.rs:77 app/src/browser.rs:160 app/src/pin_change.rs:276
+#: app/src/pin_dialog.rs:30 app/src/pin_dialog.rs:218
+msgid "_Cancel"
+msgstr "_Otkaži"
+
+#: app/src/browser.rs:78
+msgid "Open _Without It"
+msgstr "Otvori _bez nje"
+
+#: app/src/browser.rs:79
+msgid "_Install and Open"
+msgstr "_Instaliraj i otvori"
+
+#: app/src/browser.rs:112
+msgid "Reads your card"
+msgstr "Čita vašu karticu"
+
+#: app/src/browser.rs:113
+msgid "Tells the browser about it"
+msgstr "Pregledaču pokazuje gde je modul"
+
+#: app/src/browser.rs:144
+msgid "Could Not Install Browser Support"
+msgstr "Podrška za pregledač nije instalirana"
+
+#: app/src/browser.rs:155
+#, rust-format
+msgid ""
+"Steel did not write {file}, or someone changed it. If you replace the file, "
+"its settings are lost."
+msgstr ""
+"Datoteku {file} nije upisao Steel ili ju je neko izmenio. Ako je zamenite, "
+"njena podešavanja će biti izgubljena."
+
+#: app/src/browser.rs:158
+msgid "Replace the File?"
+msgstr "Zameniti datoteku?"
+
+#: app/src/browser.rs:161
+msgid "_Replace"
+msgstr "_Zameni"
+
+#: app/src/browser.rs:185
+msgid "Restart Your Browser"
+msgstr "Ponovo pokrenite pregledač"
+
+#: app/src/browser.rs:187
+msgid ""
+"Browser support is installed. If your browser is open, close all its windows "
+"and open it again."
+msgstr ""
+"Podrška za pregledač je instalirana. Ako je pregledač otvoren, zatvorite sve "
+"njegove prozore i ponovo ga otvorite."
+
+#: app/src/browser.rs:199
+msgid "Browser support removed"
+msgstr "Podrška za pregledač je uklonjena"
+
+#: app/src/browser.rs:202
+msgid "Could Not Remove Browser Support"
+msgstr "Podrška za pregledač nije uklonjena"
+
+#: app/src/browser.rs:210
+#, rust-format
+msgid "Steel cannot change {file}: {error}"
+msgstr "Steel ne može da izmeni {file}: {error}"
+
+#: app/src/browser.rs:218
+msgid "_OK"
+msgstr "_U redu"
+
+#: app/src/card_page.rs:124 app/src/portals.rs:152
 msgid "Command copied"
 msgstr "Naredba je kopirana"
 
-#: app/src/card_page.rs:113 app/ui/card-page.blp:21
+#: app/src/card_page.rs:130
+msgid "Run this command in a terminal. Then close Steel and start it again."
+msgstr ""
+"Pokrenite ovu naredbu u terminalu. Zatim zatvorite Steel i ponovo ga "
+"pokrenite."
+
+#: app/src/card_page.rs:145 app/ui/card-page.blp:21
 msgid "Smart Card Service Is Not Running"
 msgstr "Servis za pametne kartice ne radi"
 
-#: app/src/card_page.rs:118
+#: app/src/card_page.rs:150
 msgid "Connect a Card Reader"
 msgstr "Priključite čitač kartica"
 
-#: app/src/card_page.rs:119
+#: app/src/card_page.rs:151
 msgid "Your card shows as soon as a reader is connected."
 msgstr "Kartica će se prikazati čim priključite čitač."
 
-#: app/src/card_page.rs:126
+#: app/src/card_page.rs:158
 msgid "Insert Your ID Card"
 msgstr "Ubacite ličnu kartu"
 
-#: app/src/card_page.rs:127
+#: app/src/card_page.rs:159
 msgid "Put the card in the reader with the chip first."
 msgstr "Ubacite karticu u čitač tako da čip uđe prvi."
 
-#: app/src/card_page.rs:131 app/ui/card-page.blp:121
+#: app/src/card_page.rs:163 app/ui/card-page.blp:155
 msgid "Reading Card…"
 msgstr "Čitanje kartice…"
 
-#: app/src/card_page.rs:134
+#: app/src/card_page.rs:167 app/src/sign_in_page.rs:109
+msgid "Card Not Read Yet"
+msgstr "Kartica još nije pročitana"
+
+#: app/src/card_page.rs:168
+msgid "Steel reads this card only when you ask."
+msgstr "Steel čita ovu karticu samo na vaš zahtev."
+
+#: app/src/card_page.rs:174
 msgid "Card data is shown"
 msgstr "Podaci sa kartice su prikazani"
 
-#: app/src/card_page.rs:140
+#: app/src/card_page.rs:180
 msgid "Card Not Recognised"
 msgstr "Kartica nije prepoznata"
 
-#: app/src/card_page.rs:142
+#: app/src/card_page.rs:182
 msgid ""
 "Check that this is a Serbian ID card and that the chip goes in first. Then "
 "try again."
@@ -64,65 +195,496 @@ msgstr ""
 "Proverite da li je ovo srpska lična karta i da li čip ulazi prvi. Zatim "
 "pokušajte ponovo."
 
-#: app/src/card_page.rs:151
+#: app/src/card_page.rs:191
 msgid "Card Is in Use"
 msgstr "Kartica je zauzeta"
 
-#: app/src/card_page.rs:152
+#: app/src/card_page.rs:192
 msgid "Another program uses the card. Wait until it is done, then try again."
 msgstr ""
 "Drugi program koristi karticu. Sačekajte da završi, a zatim pokušajte ponovo."
 
-#: app/src/card_page.rs:160
+#: app/src/card_page.rs:200
 msgid "Could Not Read the Card"
 msgstr "Kartica nije pročitana"
 
-#: app/src/card_page.rs:161
+#: app/src/card_page.rs:201
 msgid "Remove the card and insert it again, or try again."
 msgstr "Izvadite i ponovo ubacite karticu ili pokušajte ponovo."
 
-#: app/src/card_picture.rs:82
+#: app/src/card_picture.rs:90
 msgid "Photo of the card holder"
 msgstr "Fotografija imaoca kartice"
 
-#: app/src/card_picture.rs:215
+#: app/src/card_picture.rs:223
 #, rust-format
 msgid "Card of {name}. Document number {number}. {validity}"
 msgstr "Kartica: {name}. Broj dokumenta {number}. {validity}"
 
-#: app/src/card_picture.rs:467 app/src/present.rs:220
+#: app/src/card_picture.rs:481 app/src/present.rs:308
 msgid "Document number"
 msgstr "Broj dokumenta"
 
-#: app/src/present.rs:45
+#: app/src/certificate_dialog.rs:34
+msgid "Certificate"
+msgstr "Sertifikat"
+
+#: app/src/export.rs:119
+msgid "PDF Documents"
+msgstr "PDF dokumenti"
+
+#: app/src/export.rs:124
+msgid "Save PDF"
+msgstr "Sačuvaj PDF"
+
+#: app/src/export.rs:125
+msgid "_Save"
+msgstr "_Sačuvaj"
+
+#: app/src/export.rs:150
+msgid "Could Not Save the PDF"
+msgstr "PDF nije sačuvan"
+
+#: app/src/export.rs:177
+msgid "PDF saved"
+msgstr "PDF je sačuvan"
+
+#: app/src/export.rs:178 app/ui/sign-in-page.blp:39 app/ui/sign-in-page.blp:68
+msgid "Open"
+msgstr "Otvori"
+
+#: app/src/export.rs:206
+msgid "Could Not Open the PDF"
+msgstr "PDF nije otvoren"
+
+#: app/src/export.rs:263
+msgid "Could Not Print"
+msgstr "Štampanje nije uspelo"
+
+#: app/src/export.rs:276
+msgid "There is not enough free space."
+msgstr "Nema dovoljno slobodnog prostora."
+
+#: app/src/export.rs:279
+msgid "You do not have permission to write in this folder."
+msgstr "Nemate dozvolu za upis u ovu fasciklu."
+
+#: app/src/export.rs:281
+msgid "The file could not be written."
+msgstr "Datoteka nije upisana."
+
+#: app/src/export.rs:291 app/src/pin_dialog.rs:242
+msgid "_Close"
+msgstr "_Zatvori"
+
+#: app/src/pin_change.rs:189
+msgid "Changing the PIN…"
+msgstr "Menjanje PIN-a…"
+
+#: app/src/pin_change.rs:195
+msgid "PIN changed"
+msgstr "PIN je promenjen"
+
+#: app/src/pin_change.rs:205 app/src/signing.rs:448
+msgid "Remove the Card"
+msgstr "Izvadite karticu"
+
+#: app/src/pin_change.rs:234
+msgid "Each PIN needs at least 4 digits"
+msgstr "Svaki PIN mora imati najmanje 4 cifre"
+
+#: app/src/pin_change.rs:235
+msgid "The new PINs are not the same"
+msgstr "Novi PIN-ovi se ne poklapaju"
+
+#: app/src/pin_change.rs:237
+msgid "The new PIN is the same as the current PIN"
+msgstr "Novi PIN je isti kao trenutni"
+
+#: app/src/pin_change.rs:270
+msgid "Change PIN"
+msgstr "Promena PIN-a"
+
+#: app/src/pin_change.rs:271
+msgid "A PIN has 4 to 8 digits."
+msgstr "PIN ima od 4 do 8 cifara."
+
+#: app/src/pin_change.rs:277
+msgid "C_hange"
+msgstr "_Promeni"
+
+#: app/src/pin_change.rs:284
+msgid "Current PIN"
+msgstr "Trenutni PIN"
+
+#: app/src/pin_change.rs:285
+msgid "New PIN"
+msgstr "Novi PIN"
+
+#: app/src/pin_change.rs:286
+msgid "New PIN again"
+msgstr "Ponovite novi PIN"
+
+#: app/src/pin_change.rs:310
+msgid ""
+"Another program is logged in to the card. Steel ends that login when you "
+"change the PIN."
+msgstr ""
+"Drugi program je prijavljen na karticu. Steel će tu prijavu prekinuti kada "
+"promenite PIN."
+
+#: app/src/pin_change.rs:358 app/src/signing.rs:425
+msgid "The Card Was Removed"
+msgstr "Kartica je izvađena"
+
+#: app/src/pin_change.rs:359
+msgid "The PIN did not change. Insert the card and try again."
+msgstr "PIN nije promenjen. Ubacite karticu i pokušajte ponovo."
+
+#: app/src/pin_change.rs:365 app/src/signing.rs:432
+msgid "The Card Was Changed"
+msgstr "Kartica je zamenjena"
+
+#: app/src/pin_change.rs:366
+msgid "The PIN of no card changed. Try again."
+msgstr "Nijednoj kartici PIN nije promenjen. Pokušajte ponovo."
+
+#: app/src/pin_change.rs:372
+msgid ""
+"The connection to the card broke during the change. Steel does not know "
+"which PIN is valid now. Next time, try the new PIN first. If it is wrong, "
+"use the old PIN."
+msgstr ""
+"Veza sa karticom je prekinuta tokom promene. Steel ne zna koji PIN sada "
+"važi. Sledeći put prvo probajte novi PIN. Ako nije ispravan, unesite stari."
+
+#: app/src/pin_change.rs:377
+msgid "PIN Change Not Confirmed"
+msgstr "Promena PIN-a nije potvrđena"
+
+#: app/src/pin_change.rs:387 app/src/signing.rs:460
+msgid "Wrong PIN"
+msgstr "Pogrešan PIN"
+
+#: app/src/pin_change.rs:389
+#, rust-format
+msgid "{n} attempt left before the card locks. The PIN did not change."
+msgid_plural "{n} attempts left before the card locks. The PIN did not change."
+msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice. PIN nije promenjen."
+msgstr[1] ""
+"Ostala su {n} pokušaja pre zaključavanja kartice. PIN nije promenjen."
+msgstr[2] ""
+"Ostalo je {n} pokušaja pre zaključavanja kartice. PIN nije promenjen."
+
+#: app/src/pin_change.rs:396 app/src/signing.rs:469
+msgid "One PIN Attempt Left"
+msgstr "Ostao je jedan pokušaj za PIN"
+
+#: app/src/pin_change.rs:397
+msgid "The PIN did not change. Try again to confirm the last attempt."
+msgstr ""
+"PIN nije promenjen. Pokušajte ponovo da biste potvrdili poslednji pokušaj."
+
+#: app/src/pin_change.rs:400 app/src/signing.rs:475
+msgid "The Card Is in Use"
+msgstr "Kartica je zauzeta"
+
+#: app/src/pin_change.rs:401
+msgid "The PIN did not change. Close the other program and try again."
+msgstr "PIN nije promenjen. Zatvorite drugi program i pokušajte ponovo."
+
+#: app/src/pin_change.rs:405
+msgid "Could Not Change the PIN"
+msgstr "PIN nije mogao da se promeni"
+
+#: app/src/pin_change.rs:406
+msgid "The PIN did not change. Remove the card, insert it again and try again."
+msgstr ""
+"PIN nije promenjen. Izvadite karticu, ponovo je ubacite i pokušajte opet."
+
+#: app/src/pin_change.rs:415
+msgid "The PIN changed."
+msgstr "PIN je promenjen."
+
+#: app/src/pin_change.rs:418
+msgid "The PIN was wrong and did not change."
+msgstr "PIN je bio pogrešan i nije promenjen."
+
+#: app/src/pin_change.rs:421
+msgid "The PIN did not change."
+msgstr "PIN nije promenjen."
+
+#: app/src/pin_dialog.rs:30
+msgid "_Sign"
+msgstr "_Potpiši"
+
+#: app/src/pin_dialog.rs:40
+msgid "PIN"
+msgstr "PIN"
+
+#: app/src/pin_dialog.rs:55
+msgid ""
+"Another program is logged in to the card. Steel ends that login when you "
+"sign."
+msgstr ""
+"Drugi program je prijavljen na karticu. Steel će tu prijavu prekinuti kada "
+"potpišete."
+
+#: app/src/pin_dialog.rs:58
+msgid "Show _Document"
+msgstr "Prikaži _dokument"
+
+#: app/src/pin_dialog.rs:103
+msgid "Sign In to ePorezi?"
+msgstr "Prijavljujete se na ePoreze?"
+
+#: app/src/pin_dialog.rs:104
+msgid "Sign Tax Form?"
+msgstr "Potpisujete poresku prijavu?"
+
+#: app/src/pin_dialog.rs:105
+msgid "Sign Unknown Document?"
+msgstr "Potpisujete nepoznat dokument?"
+
+#: app/src/pin_dialog.rs:112
+msgid "The ePorezi test portal"
+msgstr "Probni portal ePorezi"
+
+#: app/src/pin_dialog.rs:117
+#, rust-format
+msgid "{portal} asks you to sign in with the certificate of {name}."
+msgstr "{portal} traži da se prijavite sertifikatom na ime {name}."
+
+#: app/src/pin_dialog.rs:119
+#, rust-format
+msgid "{portal} asks you to sign {form} with the certificate of {name}."
+msgstr "{portal} traži da potpišete {form} sertifikatom na ime {name}."
+
+#: app/src/pin_dialog.rs:125
+#, rust-format
+msgid "{portal} asks you to sign a document with the certificate of {name}."
+msgstr "{portal} traži da potpišete dokument sertifikatom na ime {name}."
+
+#: app/src/pin_dialog.rs:143
+msgid ""
+"Steel does not know this document. Read it before you sign. Your signature "
+"can be as binding as your handwritten one."
+msgstr ""
+"Steel ne prepoznaje ovaj dokument. Pročitajte ga pre potpisivanja. Vaš "
+"potpis može da obavezuje isto kao svojeručni."
+
+#: app/src/pin_dialog.rs:200
+#, rust-format
+msgid "{n} attempt left before the card locks"
+msgid_plural "{n} attempts left before the card locks"
+msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice"
+msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice"
+msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice"
+
+#: app/src/pin_dialog.rs:210
+msgid "Last PIN Attempt"
+msgstr "Poslednji pokušaj za PIN"
+
+#: app/src/pin_dialog.rs:212
+msgid ""
+"If you enter a wrong PIN now, the card locks. Only the police (MUP) can "
+"unlock it."
+msgstr ""
+"Ako sada unesete pogrešan PIN, kartica će se zaključati. Samo policija (MUP) "
+"može da je otključa."
+
+#: app/src/pin_dialog.rs:219
+msgid "C_ontinue"
+msgstr "_Nastavi"
+
+#: app/src/pin_dialog.rs:267 app/src/pin_dialog.rs:299 app/src/sheet.rs:162
+#: app/ui/card-page.blp:360
+msgid "Document"
+msgstr "Dokument"
+
+#: app/src/pin_dialog.rs:276
+msgid "_Save…"
+msgstr "_Sačuvaj…"
+
+#: app/src/pin_dialog.rs:292
+msgid "Only the start of the document shows. Save it to read all of it."
+msgstr ""
+"Prikazan je samo početak dokumenta. Sačuvajte ga da biste ga pročitali ceo."
+
+#: app/src/pin_dialog.rs:326
+msgid "Document saved"
+msgstr "Dokument je sačuvan"
+
+#: app/src/pin_dialog.rs:327
+msgid "Could not save the document"
+msgstr "Dokument nije sačuvan"
+
+#: app/src/portals.rs:24
+msgid "Could not open the browser"
+msgstr "Pregledač nije otvoren"
+
+#: app/src/portals.rs:35 app/src/portals.rs:74 app/ui/window.blp:49
+msgid "Sign In"
+msgstr "Prijava"
+
+#: app/src/portals.rs:38
+msgid "Choose “Qualified certificate” on the Page"
+msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
+
+#: app/src/portals.rs:39
+msgid ""
+"Then choose your login certificate and type your PIN. Firefox asks for the "
+"PIN first and calls it a password."
+msgstr ""
+"Zatim izaberite sertifikat za prijavu i unesite PIN. Firefox prvo traži PIN "
+"i naziva ga lozinkom."
+
+#: app/src/portals.rs:42
+msgid "Restart the Browser"
+msgstr "Ponovo pokrenite pregledač"
+
+#: app/src/portals.rs:44
+msgid ""
+"Do this one time after the installation. Steel does not have to stay open."
+msgstr "Uradite to jednom posle instalacije. Steel ne mora da ostane otvoren."
+
+#: app/src/portals.rs:48
+msgid "Remove the Card After the Login"
+msgstr "Izvadite karticu posle prijave"
+
+#: app/src/portals.rs:49
+msgid "Until then, other programs can use your card without the PIN."
+msgstr "Do tada drugi programi mogu da koriste vašu karticu bez PIN-a."
+
+#: app/src/portals.rs:52
+msgid "The Browser Does Not Warn Before the Last PIN Attempt"
+msgstr "Pregledač ne upozorava pre poslednjeg pokušaja za PIN"
+
+#: app/src/portals.rs:53
+msgid "The Sign In view of Steel warns you when few attempts are left."
+msgstr "Prikaz „Prijava“ u programu Steel upozorava kada ostane malo pokušaja."
+
+#: app/src/portals.rs:58 app/src/portals.rs:87
+msgid "If It Does Not Work"
+msgstr "Ako ne radi"
+
+#: app/src/portals.rs:60
+msgid "Browsers From Flathub or the Snap Store"
+msgstr "Pregledači sa Flathub-a ili iz Snap prodavnice"
+
+#: app/src/portals.rs:62
+msgid ""
+"Firefox and Chrome from there cannot use the card. Use the browser package "
+"of your distribution."
+msgstr ""
+"Firefox i Chrome odatle ne mogu da koriste karticu. Koristite paket "
+"pregledača iz svoje distribucije."
+
+#: app/src/portals.rs:67 app/ui/sign-in-page.blp:28
+msgid "eUprava Help"
+msgstr "Pomoć za eUpravu"
+
+#: app/src/portals.rs:77
+msgid "Keep Steel Open"
+msgstr "Neka Steel bude otvoren"
+
+#: app/src/portals.rs:78
+msgid "The page talks to Steel while its window is open."
+msgstr "Stranica komunicira sa Steel-om dok je njegov prozor otvoren."
+
+#: app/src/portals.rs:81
+msgid "Choose “SmartBox” on the Page"
+msgstr "Izaberite „SmartBox“ na stranici"
+
+#: app/src/portals.rs:82
+msgid "Leave the PIN field empty. Steel asks for your PIN."
+msgstr "Polje za PIN ostavite prazno. Steel će zatražiti vaš PIN."
+
+#: app/src/portals.rs:90 app/src/portals.rs:129
+msgid "Chromium and Chrome"
+msgstr "Chromium i Chrome"
+
+#: app/src/portals.rs:92
+msgid ""
+"The browser asks for permission to connect to the local network or to this "
+"device. Choose “Allow”."
+msgstr ""
+"Pregledač traži dozvolu za povezivanje sa lokalnom mrežom ili sa ovim "
+"uređajem. Izaberite „Dozvoli“ (Allow)."
+
+#: app/src/portals.rs:96
+msgid "First Registration"
+msgstr "Prva registracija"
+
+#: app/src/portals.rs:97
+msgid "It can still need an old Java applet. Steel cannot do that."
+msgstr "Može još uvek da traži stari Java aplet. Steel to ne može da zameni."
+
+#: app/src/portals.rs:101 app/ui/sign-in-page.blp:57
+msgid "ePorezi Help"
+msgstr "Pomoć za ePoreze"
+
+#: app/src/portals.rs:121
+msgid "Other Distributions Than Fedora"
+msgstr "Distribucije osim Fedora"
+
+#: app/src/portals.rs:123
+msgid ""
+"If the browser shows no certificate, close it and run one command in a "
+"terminal. The program modutil is in the package nss-tools or libnss3-tools."
+msgstr ""
+"Ako pregledač ne prikaže sertifikat, zatvorite ga i pokrenite jednu naredbu "
+"u terminalu. Program modutil je u paketu nss-tools ili libnss3-tools."
+
+#: app/src/portals.rs:142 app/ui/card-page.blp:51
+msgid "Copy Command"
+msgstr "Kopiraj naredbu"
+
+#: app/src/present.rs:47
 msgid "Copy Personal Number"
 msgstr "Kopiraj JMBG"
 
-#: app/src/present.rs:46
+#: app/src/present.rs:48
 msgid "Copy Document Number"
 msgstr "Kopiraj broj dokumenta"
 
-#: app/src/present.rs:47
+#: app/src/present.rs:49
 msgid "Copy Address"
 msgstr "Kopiraj adresu"
 
-#: app/src/present.rs:53
+#: app/src/present.rs:50
+msgid "Copy Serial Number"
+msgstr "Kopiraj serijski broj"
+
+#: app/src/present.rs:51
+msgid "Copy Fingerprint"
+msgstr "Kopiraj otisak"
+
+#: app/src/present.rs:57
 msgid "Personal number copied"
 msgstr "JMBG je kopiran"
 
-#: app/src/present.rs:54
+#: app/src/present.rs:58
 msgid "Document number copied"
 msgstr "Broj dokumenta je kopiran"
 
-#: app/src/present.rs:55
+#: app/src/present.rs:59
 msgid "Address copied"
 msgstr "Adresa je kopirana"
 
-#: app/src/present.rs:103
+#: app/src/present.rs:60
+msgid "Serial number copied"
+msgstr "Serijski broj je kopiran"
+
+#: app/src/present.rs:61
+msgid "Fingerprint copied"
+msgstr "Otisak je kopiran"
+
+#: app/src/present.rs:109
 msgid "Expires today"
 msgstr "Ističe danas"
 
-#: app/src/present.rs:106
+#: app/src/present.rs:112
 #, rust-format
 msgid "Expires in {days} day"
 msgid_plural "Expires in {days} days"
@@ -130,207 +692,494 @@ msgstr[0] "Ističe za {days} dan"
 msgstr[1] "Ističe za {days} dana"
 msgstr[2] "Ističe za {days} dana"
 
-#: app/src/present.rs:114
+#: app/src/present.rs:120
 #, rust-format
 msgid "Valid until {date}"
 msgstr "Važi do {date}"
 
-#: app/src/present.rs:117
+#: app/src/present.rs:123
 #, rust-format
 msgid "Expired on {date}"
 msgstr "Važilo do {date}"
 
-#: app/src/present.rs:118 app/src/present.rs:128
+#: app/src/present.rs:124 app/src/present.rs:134
 msgid "No expiry date"
 msgstr "Bez roka važenja"
 
-#: app/src/present.rs:156
-msgid "Valid"
-msgstr "Važi"
-
-#: app/src/present.rs:157
-msgid "Expires soon"
-msgstr "Uskoro ističe"
-
-#: app/src/present.rs:158
-msgid "Expired"
-msgstr "Istekao"
-
-#: app/src/present.rs:162
+#: app/src/present.rs:161
 msgid "Login"
 msgstr "Prijavljivanje"
 
-#: app/src/present.rs:163
+#: app/src/present.rs:162
 msgid "Signature"
 msgstr "Potpisivanje"
 
-#: app/src/present.rs:191
-msgid "Personal number (JMBG)"
-msgstr "Matični broj (JMBG)"
+#: app/src/present.rs:182
+msgid "Owner"
+msgstr "Vlasnik"
 
-#: app/src/present.rs:195
-msgid "Surname"
-msgstr "Prezime"
-
-#: app/src/present.rs:196
-msgid "Given name"
-msgstr "Ime"
-
-#: app/src/present.rs:197
-msgid "Parent’s name"
-msgstr "Ime roditelja"
-
-#: app/src/present.rs:198
-msgid "Sex"
-msgstr "Pol"
-
-#: app/src/present.rs:199
-msgid "Date and place of birth"
-msgstr "Datum i mesto rođenja"
-
-#: app/src/present.rs:200
-msgid "Nationality"
-msgstr "Državljanstvo"
-
-#: app/src/present.rs:202
-msgid "Reason of stay"
-msgstr "Osnov boravka"
-
-#: app/src/present.rs:206
-msgid "Note"
-msgstr "Napomena"
-
-#: app/src/present.rs:213
-msgid "Identity card"
-msgstr "Lična karta"
-
-#: app/src/present.rs:214
-msgid "Identity card for foreigners"
-msgstr "Lična karta za strance"
-
-#: app/src/present.rs:215
-msgid "Residence permit"
-msgstr "Dozvola boravka"
-
-#: app/src/present.rs:218
-msgid "Type"
-msgstr "Vrsta"
-
-#: app/src/present.rs:225
-msgid "Date of issue"
-msgstr "Datum izdavanja"
-
-#: app/src/present.rs:230
-msgid "Date of expiry"
-msgstr "Rok važenja"
-
-#: app/src/present.rs:234
-msgid "Issued by"
+#: app/src/present.rs:183
+msgid "Issuer"
 msgstr "Izdavalac"
 
-#: app/src/present.rs:236
+#: app/src/present.rs:185 app/src/present.rs:324
 msgid "Serial number"
 msgstr "Serijski broj"
 
-#: app/src/present.rs:241
+#: app/src/present.rs:190
+msgid "Valid from"
+msgstr "Važi od"
+
+#: app/src/present.rs:195
+msgid "Valid until"
+msgstr "Važi do"
+
+#: app/src/present.rs:199
+msgid "Use"
+msgstr "Namena"
+
+#: app/src/present.rs:201
+msgid "SHA-256 fingerprint"
+msgstr "SHA-256 otisak"
+
+#: app/src/present.rs:222 app/src/signing.rs:418
+msgid "The Card Is Locked"
+msgstr "Kartica je zaključana"
+
+#: app/src/present.rs:223 app/src/signing.rs:419
+msgid ""
+"There are no PIN attempts left. Only the police (MUP) can unlock the card."
+msgstr ""
+"Nema više pokušaja za PIN. Samo policija (MUP) može da otključa karticu."
+
+#: app/src/present.rs:228
+msgid ""
+"If you type a wrong PIN, also in the browser, the card locks and only the "
+"police (MUP) can unlock it. The browser does not warn you."
+msgstr ""
+"Ako unesete pogrešan PIN, i u pregledaču, kartica će se zaključati i samo "
+"policija (MUP) može da je otključa. Pregledač vas neće upozoriti."
+
+#: app/src/present.rs:233
+msgid "The browser does not warn you about this. Type your PIN with care."
+msgstr "Pregledač vas na ovo ne upozorava. Pažljivo unesite PIN."
+
+#: app/src/present.rs:247
+msgid "Valid"
+msgstr "Važi"
+
+#: app/src/present.rs:248
+msgid "Expires soon"
+msgstr "Uskoro ističe"
+
+#: app/src/present.rs:249
+msgid "Expired"
+msgstr "Istekao"
+
+#: app/src/present.rs:279
+msgid "Personal number (JMBG)"
+msgstr "Matični broj (JMBG)"
+
+#: app/src/present.rs:283
+msgid "Surname"
+msgstr "Prezime"
+
+#: app/src/present.rs:284
+msgid "Given name"
+msgstr "Ime"
+
+#: app/src/present.rs:285
+msgid "Parent’s name"
+msgstr "Ime roditelja"
+
+#: app/src/present.rs:286
+msgid "Sex"
+msgstr "Pol"
+
+#: app/src/present.rs:287
+msgid "Date and place of birth"
+msgstr "Datum i mesto rođenja"
+
+#: app/src/present.rs:288
+msgid "Nationality"
+msgstr "Državljanstvo"
+
+#: app/src/present.rs:290
+msgid "Reason of stay"
+msgstr "Osnov boravka"
+
+#: app/src/present.rs:294
+msgid "Note"
+msgstr "Napomena"
+
+#: app/src/present.rs:301
+msgid "Identity card"
+msgstr "Lična karta"
+
+#: app/src/present.rs:302
+msgid "Identity card for foreigners"
+msgstr "Lična karta za strance"
+
+#: app/src/present.rs:303
+msgid "Residence permit"
+msgstr "Dozvola boravka"
+
+#: app/src/present.rs:306
+msgid "Type"
+msgstr "Vrsta"
+
+#: app/src/present.rs:313
+msgid "Date of issue"
+msgstr "Datum izdavanja"
+
+#: app/src/present.rs:318
+msgid "Date of expiry"
+msgstr "Rok važenja"
+
+#: app/src/present.rs:322
+msgid "Issued by"
+msgstr "Izdavalac"
+
+#: app/src/present.rs:329
 msgid "Chip serial number"
 msgstr "Serijski broj čipa"
 
-#: app/src/present.rs:251 app/ui/card-page.blp:304
+#: app/src/present.rs:339 app/src/sheet.rs:163 app/ui/card-page.blp:372
 msgid "Address"
 msgstr "Adresa"
 
-#: app/src/present.rs:252
+#: app/src/present.rs:340
 msgid "Entrance"
 msgstr "Ulaz"
 
-#: app/src/present.rs:253
+#: app/src/present.rs:341
 msgid "Country"
 msgstr "Država"
 
-#: app/src/present.rs:254
+#: app/src/present.rs:342
 msgid "Kind of address"
 msgstr "Vrsta adrese"
 
-#: app/src/present.rs:256
+#: app/src/present.rs:344
 msgid "Date of address change"
 msgstr "Datum promene adrese"
 
-#: app/src/sign_in_page.rs:64
+#: app/src/sheet.rs:85 app/src/sheet.rs:104
+msgid "Card data"
+msgstr "Podaci sa kartice"
+
+#: app/src/sheet.rs:161 app/ui/card-page.blp:348
+msgid "Person"
+msgstr "Lični podaci"
+
+#: app/src/sheet.rs:198
+#, rust-format
+msgid "Created on {date}"
+msgstr "Napravljeno {date}"
+
+#: app/src/sheet.rs:265
+#, rust-format
+msgid "Page {page} of {pages}"
+msgstr "Strana {page} od {pages}"
+
+#: app/src/sheet.rs:274
+msgid "Steel read this data from the card. This is not an official document."
+msgstr ""
+"Ove podatke je sa kartice pročitao program Steel. Ovo nije službeni dokument."
+
+#: app/src/signing.rs:124
+msgid ""
+"Steel refused a signature during the PIN change. Start again on the web page."
+msgstr ""
+"Steel je odbio potpisivanje tokom promene PIN-a. Počnite ponovo na veb "
+"stranici."
+
+#: app/src/signing.rs:226
+#, rust-format
+msgid "ePorezi asked for something that Steel does not know ({operation})"
+msgstr "ePorezi traže nešto što Steel ne poznaje ({operation})"
+
+#: app/src/signing.rs:237
+msgid "ePorezi asks for your signature"
+msgstr "ePorezi traže vaš potpis"
+
+#: app/src/signing.rs:238
+msgid "Enter your PIN in Steel."
+msgstr "Unesite PIN u Steel-u."
+
+#: app/src/signing.rs:357
+msgid "Signing…"
+msgstr "Potpisivanje…"
+
+#: app/src/signing.rs:370
+msgid "The web page closed before it got the signature."
+msgstr "Veb stranica je zatvorena pre nego što je dobila potpis."
+
+#: app/src/signing.rs:404
+msgid "The web page stopped the request. Nothing was signed."
+msgstr "Veb stranica je prekinula zahtev. Ništa nije potpisano."
+
+#: app/src/signing.rs:410
+msgid "Login signed. Continue on the web page."
+msgstr "Prijava je potpisana. Nastavite na veb stranici."
+
+#: app/src/signing.rs:411
+#, rust-format
+msgid "Signed: {name}"
+msgstr "Potpisano: {name}"
+
+#: app/src/signing.rs:412
+msgid "Document signed"
+msgstr "Dokument je potpisan"
+
+#: app/src/signing.rs:426
+msgid "Nothing was signed. Insert the card and start again on the web page."
+msgstr ""
+"Ništa nije potpisano. Ubacite karticu i počnite ponovo na veb stranici."
+
+#: app/src/signing.rs:433
+msgid "Nothing was signed. Start again on the web page."
+msgstr "Ništa nije potpisano. Počnite ponovo na veb stranici."
+
+#: app/src/signing.rs:439
+msgid "Could Not Sign"
+msgstr "Potpisivanje nije uspelo"
+
+#: app/src/signing.rs:441
+msgid ""
+"Nothing was signed. Remove the card, insert it again and start again on the "
+"web page."
+msgstr ""
+"Ništa nije potpisano. Izvadite karticu, ubacite je ponovo i počnite iznova "
+"na veb stranici."
+
+#: app/src/signing.rs:449
+msgid "Steel does not know if the card signed. Check on the web page."
+msgstr "Steel ne zna da li je kartica potpisala. Proverite na veb stranici."
+
+#: app/src/signing.rs:462
+#, rust-format
+msgid ""
+"{n} attempt left before the card locks. Nothing was signed. To try again, "
+"start again on the web page."
+msgid_plural ""
+"{n} attempts left before the card locks. Nothing was signed. To try again, "
+"start again on the web page."
+msgstr[0] ""
+"Ostao je {n} pokušaj pre zaključavanja kartice. Ništa nije potpisano. Za "
+"novi pokušaj počnite ponovo na veb stranici."
+msgstr[1] ""
+"Ostala su {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za "
+"novi pokušaj počnite ponovo na veb stranici."
+msgstr[2] ""
+"Ostalo je {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za "
+"novi pokušaj počnite ponovo na veb stranici."
+
+#: app/src/signing.rs:470
+msgid ""
+"Nothing was signed. Start again on the web page to confirm the last attempt."
+msgstr ""
+"Ništa nije potpisano. Počnite ponovo na veb stranici da biste potvrdili "
+"poslednji pokušaj."
+
+#: app/src/signing.rs:476
+msgid ""
+"Nothing was signed. Close the other program and start again on the web page."
+msgstr ""
+"Ništa nije potpisano. Zatvorite drugi program i počnite ponovo na veb "
+"stranici."
+
+#: app/src/signing.rs:486
+msgid "The card signed, but Steel did not send the signature to ePorezi."
+msgstr "Kartica je potpisala, ali Steel nije poslao potpis na ePoreze."
+
+#: app/src/signing.rs:488
+msgid "The PIN was wrong and nothing was signed."
+msgstr "PIN je pogrešan i ništa nije potpisano."
+
+#: app/src/signing.rs:491
+msgid "Nothing was signed."
+msgstr "Ništa nije potpisano."
+
+#: app/src/signing.rs:499
+msgid ""
+"The card did not reset. Until you remove it, other programs might sign "
+"without your PIN."
+msgstr ""
+"Kartica nije resetovana. Dok je ne izvadite, drugi programi bi mogli da "
+"potpisuju bez vašeg PIN-a."
+
+#: app/src/signing.rs:518
+msgid "Remove the Card Now"
+msgstr "Odmah izvadite karticu"
+
+#: app/src/sign_in_page.rs:93
 msgid "A certificate on this card is damaged and does not show."
 msgstr "Jedan sertifikat na kartici je oštećen i ne prikazuje se."
 
-#: app/src/sign_in_page.rs:71
+#: app/src/sign_in_page.rs:99
 msgid "No Certificates"
 msgstr "Nema sertifikata"
 
-#: app/src/sign_in_page.rs:72
+#: app/src/sign_in_page.rs:100
 msgid "This card has no certificates."
 msgstr "Ova kartica nema sertifikate."
 
-#: app/src/sign_in_page.rs:74
+#: app/src/sign_in_page.rs:102
 msgid "Reading Certificates…"
 msgstr "Čitanje sertifikata…"
 
-#: app/src/sign_in_page.rs:76
+#: app/src/sign_in_page.rs:104
 msgid "Certificates Could Not Be Read"
 msgstr "Sertifikati nisu pročitani"
 
-#: app/src/sign_in_page.rs:77
+#: app/src/sign_in_page.rs:105
 msgid "Remove the card and insert it again."
 msgstr "Izvadite karticu i ponovo je ubacite."
 
-#: app/src/sign_in_page.rs:81
+#: app/src/sign_in_page.rs:110
+msgid "Read the card to see its certificates."
+msgstr "Pročitajte karticu da biste videli njene sertifikate."
+
+#: app/src/sign_in_page.rs:113
 msgid "No Card"
 msgstr "Nema kartice"
 
-#: app/src/sign_in_page.rs:82
+#: app/src/sign_in_page.rs:114
 msgid "Insert your ID card to see its certificates."
 msgstr "Ubacite ličnu kartu da biste videli njene sertifikate."
+
+#: app/src/sign_in_page.rs:130
+msgid ""
+"The module is installed. See eUprava Help if your browser does not find the "
+"card."
+msgstr ""
+"Modul je instaliran. Ako pregledač ne pronalazi karticu, pogledajte pomoć za "
+"eUpravu."
+
+#: app/src/sign_in_page.rs:132
+msgid "Installed"
+msgstr "Instalirano"
+
+#: app/src/sign_in_page.rs:137
+msgid "The browser cannot use your card for eUprava yet"
+msgstr "Pregledač još ne može da koristi vašu karticu za eUpravu"
+
+#: app/src/sign_in_page.rs:138
+msgid "Not Installed"
+msgstr "Nije instalirano"
+
+#: app/src/sign_in_page.rs:140
+msgid "_Install"
+msgstr "_Instaliraj"
+
+#: app/src/sign_in_page.rs:143
+msgid "This version of Steel has a different module"
+msgstr "Ova verzija programa Steel ima drugačiji modul"
+
+#: app/src/sign_in_page.rs:144
+msgid "Update Available"
+msgstr "Dostupno ažuriranje"
+
+#: app/src/sign_in_page.rs:146
+msgid "_Update"
+msgstr "_Ažuriraj"
+
+#: app/src/sign_in_page.rs:149
+msgid "The settings file was changed or cannot be read"
+msgstr "Datoteka s podešavanjima je izmenjena ili ne može da se pročita"
+
+#: app/src/sign_in_page.rs:150
+msgid "Needs Attention"
+msgstr "Potrebna provera"
+
+#: app/src/sign_in_page.rs:152
+msgid "_Replace…"
+msgstr "_Zameni…"
+
+#: app/src/sign_in_page.rs:155
+msgid "This build of Steel has no browser module"
+msgstr "Ovo izdanje programa Steel nema modul za pregledač"
+
+#: app/src/sign_in_page.rs:156 app/src/sign_in_page.rs:191
+msgid "Not Available"
+msgstr "Nije dostupno"
+
+#: app/src/sign_in_page.rs:178
+msgid "Active while this window is open"
+msgstr "Aktivna dok je ovaj prozor otvoren"
+
+#: app/src/sign_in_page.rs:179
+msgid "Ready"
+msgstr "Spremno"
+
+#: app/src/sign_in_page.rs:184
+msgid ""
+"Another program uses the ePorezi connection. Close SmartBox and try again."
+msgstr ""
+"Drugi program koristi vezu za ePoreze. Zatvorite SmartBox i pokušajte ponovo."
+
+#: app/src/sign_in_page.rs:186
+msgid "Port Busy"
+msgstr "Port zauzet"
+
+#: app/src/sign_in_page.rs:190
+msgid "Other programs use all ePorezi ports. Close SmartBox and try again."
+msgstr ""
+"Drugi programi koriste sve portove za ePoreze. Zatvorite SmartBox i "
+"pokušajte ponovo."
+
+#: app/src/sign_in_page.rs:295
+msgid "_Change PIN…"
+msgstr "Pro_meni PIN…"
 
 #: app/ui/card-page.blp:22
 msgid ""
 "Run this command in a terminal. Steel continues as soon as the service runs."
 msgstr "Pokrenite ovu naredbu u terminalu. Steel nastavlja čim servis proradi."
 
-#: app/ui/card-page.blp:35
+#: app/ui/card-page.blp:39
 msgid "Command"
 msgstr "Naredba"
 
-#: app/ui/card-page.blp:47
-msgid "Copy Command"
-msgstr "Kopiraj naredbu"
+#: app/ui/card-page.blp:64
+msgid "_Close Steel"
+msgstr "_Zatvori Steel"
 
-#: app/ui/card-page.blp:122
+#: app/ui/card-page.blp:130
+msgid "_Read Card"
+msgstr "_Pročitaj karticu"
+
+#: app/ui/card-page.blp:156
 msgid "Do not remove the card."
 msgstr "Ne vadite karticu."
 
-#: app/ui/card-page.blp:138
+#: app/ui/card-page.blp:172 app/ui/sign-in-page.blp:120
 msgid "_Try Again"
 msgstr "_Pokušaj ponovo"
 
-#: app/ui/card-page.blp:157
+#: app/ui/card-page.blp:191
 msgid "Details"
-msgstr "Detalji"
+msgstr "Pojedinosti"
 
-#: app/ui/card-page.blp:160
+#: app/ui/card-page.blp:194
 msgid "Card code (ATR)"
 msgstr "Kod kartice (ATR)"
 
-#: app/ui/card-page.blp:182
+#: app/ui/card-page.blp:216
 msgid ""
 "This card has no certificate for login. The police (MUP) adds it free of "
 "charge."
 msgstr ""
 "Ova kartica nema sertifikat za prijavljivanje. MUP ga dodaje besplatno."
 
-#: app/ui/card-page.blp:280
-msgid "Person"
-msgstr "Lični podaci"
+#: app/ui/card-page.blp:320
+msgid "_Save PDF…"
+msgstr "_Sačuvaj PDF…"
 
-#: app/ui/card-page.blp:292
-msgid "Document"
-msgstr "Dokument"
+#: app/ui/card-page.blp:331
+msgid "_Print…"
+msgstr "_Odštampaj…"
 
 #: app/ui/shortcuts-dialog.blp:6
 msgid "Views"
@@ -344,41 +1193,77 @@ msgstr "Prikaži karticu"
 msgid "Show the Sign In View"
 msgstr "Prikaži prijavu"
 
-#: app/ui/shortcuts-dialog.blp:20
+#: app/ui/shortcuts-dialog.blp:20 app/ui/window.blp:41
+msgid "Card"
+msgstr "Kartica"
+
+#: app/ui/shortcuts-dialog.blp:23
+msgid "Save as PDF"
+msgstr "Sačuvaj kao PDF"
+
+#: app/ui/shortcuts-dialog.blp:28
+msgid "Print"
+msgstr "Štampaj"
+
+#: app/ui/shortcuts-dialog.blp:34
 msgid "General"
 msgstr "Opšte"
 
-#: app/ui/shortcuts-dialog.blp:23
+#: app/ui/shortcuts-dialog.blp:37
 msgid "Open the Main Menu"
 msgstr "Otvori glavni meni"
 
-#: app/ui/shortcuts-dialog.blp:28
+#: app/ui/shortcuts-dialog.blp:42
 msgid "Keyboard Shortcuts"
 msgstr "Prečice na tastaturi"
 
-#: app/ui/shortcuts-dialog.blp:33
+#: app/ui/shortcuts-dialog.blp:47
 msgid "Close Window"
 msgstr "Zatvori prozor"
 
-#: app/ui/shortcuts-dialog.blp:38
+#: app/ui/shortcuts-dialog.blp:52
 msgid "Quit"
 msgstr "Završi"
 
+#: app/ui/sign-in-page.blp:19
+msgid "Portals"
+msgstr "Portali"
+
 #: app/ui/sign-in-page.blp:23
+msgid "Choose “Qualified certificate” on the page"
+msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
+
+#: app/ui/sign-in-page.blp:52
+msgid "Choose “SmartBox” and leave the PIN empty"
+msgstr "Izaberite „SmartBox“ i ostavite PIN prazan"
+
+#: app/ui/sign-in-page.blp:81
+msgid "Status"
+msgstr "Stanje"
+
+#: app/ui/sign-in-page.blp:86
+msgid "Browser support"
+msgstr "Podrška za pregledač"
+
+#: app/ui/sign-in-page.blp:95
+msgid "Browser Support Menu"
+msgstr "Meni podrške za pregledač"
+
+#: app/ui/sign-in-page.blp:112
+msgid "ePorezi connection"
+msgstr "Veza za ePoreze"
+
+#: app/ui/sign-in-page.blp:128
 msgid "Certificates"
 msgstr "Sertifikati"
+
+#: app/ui/sign-in-page.blp:142
+msgid "_Remove Browser Support"
+msgstr "_Ukloni podršku za pregledač"
 
 #: app/ui/window.blp:33
 msgid "Main Menu"
 msgstr "Glavni meni"
-
-#: app/ui/window.blp:41
-msgid "Card"
-msgstr "Kartica"
-
-#: app/ui/window.blp:49
-msgid "Sign In"
-msgstr "Prijava"
 
 #: app/ui/window.blp:66
 msgid "_Keyboard Shortcuts"
@@ -395,8 +1280,8 @@ msgstr "Steel"
 
 #: data/me.dusansimic.Steel.desktop.in:3
 #: data/me.dusansimic.Steel.metainfo.xml.in:8
-msgid "Read a Serbian ID card"
-msgstr "Čitanje srpske lične karte"
+msgid "Use your Serbian ID card"
+msgstr "Koristite svoju srpsku ličnu kartu"
 
 #. Translators: Words that find the app in a search. Keep the semicolons.
 #: data/me.dusansimic.Steel.desktop.in:10
@@ -405,687 +1290,53 @@ msgstr "lična karta;pametna kartica;identitet;sertifikat;"
 
 #: data/me.dusansimic.Steel.metainfo.xml.in:10
 msgid ""
-"Steel shows the data of a Serbian identity card, an identity card for "
-"foreigners or a residence permit, with the photo."
+"Steel is an application for Serbian identity cards, identity cards for "
+"foreigners and residence permits. Put the card into a smart card reader."
 msgstr ""
-"Steel prikazuje podatke sa srpske lične karte, lične karte za strance ili "
-"dozvole boravka, zajedno sa fotografijom."
+"Steel je program za srpske lične karte, lične karte za strance i dozvole "
+"boravka. Ubacite karticu u čitač pametnih kartica."
 
 #: data/me.dusansimic.Steel.metainfo.xml.in:11
-msgid ""
-"It also shows until when the certificates of the card are valid. Insert the "
-"card into a smart card reader and the data appears. Steel keeps no copy of "
-"the data and makes no connection to the internet."
+msgid "With Steel you can:"
+msgstr "Uz Steel možete da:"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:13
+msgid "See the data on the card, with the photo, and copy single values"
 msgstr ""
-"Prikazuje i do kada važe sertifikati na kartici. Ubacite karticu u čitač "
-"pametnih kartica i podaci će se pojaviti. Steel ne čuva kopiju podataka i ne "
-"povezuje se na internet."
-
-#: data/me.dusansimic.Steel.metainfo.xml.in:12
-msgid "Steel is not an official application of the government of Serbia."
-msgstr "Steel nije zvanična aplikacija Vlade Republike Srbije."
-
-#: app/src/card_page.rs
-msgid "Card Not Read Yet"
-msgstr "Kartica još nije pročitana"
-
-#: app/src/card_page.rs
-msgid "Steel reads this card only when you ask."
-msgstr "Steel čita ovu karticu samo na vaš zahtev."
-
-#: app/ui/card-page.blp
-msgid "_Read Card"
-msgstr "_Pročitaj karticu"
-
-#: app/src/sign_in_page.rs
-msgid "Read the card to see its certificates."
-msgstr "Pročitajte karticu da biste videli njene sertifikate."
-
-#: app/ui/card-page.blp
-msgid "_Save PDF…"
-msgstr "_Sačuvaj PDF…"
-
-#: app/ui/card-page.blp
-msgid "_Print…"
-msgstr "_Odštampaj…"
-
-#: app/ui/shortcuts-dialog.blp
-msgid "Save as PDF"
-msgstr "Sačuvaj kao PDF"
-
-#: app/ui/shortcuts-dialog.blp
-msgid "Print"
-msgstr "Štampaj"
-
-#: app/src/export.rs
-msgid "PDF Documents"
-msgstr "PDF dokumenti"
-
-#: app/src/export.rs
-msgid "Save PDF"
-msgstr "Sačuvaj PDF"
-
-#: app/src/export.rs
-msgid "_Save"
-msgstr "_Sačuvaj"
-
-#: app/src/export.rs
-msgid "PDF saved"
-msgstr "PDF je sačuvan"
-
-#: app/src/export.rs
-msgid "Open"
-msgstr "Otvori"
-
-#: app/src/export.rs
-msgid "Could Not Open the PDF"
-msgstr "PDF nije otvoren"
-
-#: app/src/export.rs
-msgid "Could Not Save the PDF"
-msgstr "PDF nije sačuvan"
-
-#: app/src/export.rs
-msgid "Could Not Print"
-msgstr "Štampanje nije uspelo"
-
-#: app/src/export.rs
-msgid "There is not enough free space."
-msgstr "Nema dovoljno slobodnog prostora."
-
-#: app/src/export.rs
-msgid "You do not have permission to write in this folder."
-msgstr "Nemate dozvolu za upis u ovu fasciklu."
-
-#: app/src/export.rs
-msgid "The file could not be written."
-msgstr "Datoteka nije upisana."
-
-#: app/src/export.rs
-msgid "_Close"
-msgstr "_Zatvori"
-
-#: app/src/sheet.rs
-msgid "Card data"
-msgstr "Podaci sa kartice"
-
-#: app/src/sheet.rs
-msgid "Created on {date}"
-msgstr "Napravljeno {date}"
-
-#: app/src/sheet.rs
-msgid "Page {page} of {pages}"
-msgstr "Strana {page} od {pages}"
-
-#: app/src/sheet.rs
-msgid "Steel read this data from the card. This is not an official document."
-msgstr "Ove podatke je sa kartice pročitala aplikacija Steel. Ovo nije službeni dokument."
-
-msgid "Accept the test portal of the tax administration"
-msgstr "Prihvati probni portal Poreske uprave"
-
-msgid "_Cancel"
-msgstr "_Otkaži"
-
-msgid "_Sign"
-msgstr "_Potpiši"
-
-msgid "Show _Document"
-msgstr "Prikaži _dokument"
-
-msgid "Sign In to ePorezi?"
-msgstr "Prijavljujete se na ePoreze?"
-
-msgid "Sign Tax Form?"
-msgstr "Potpisujete poresku prijavu?"
-
-msgid "Sign Unknown Document?"
-msgstr "Potpisujete nepoznat dokument?"
-
-msgid "The ePorezi test portal"
-msgstr "Probni portal ePorezi"
-
-msgid "{portal} asks you to sign in with the certificate of {name}."
-msgstr "{portal} traži da se prijavite sertifikatom na ime {name}."
-
-msgid "{portal} asks you to sign {form} with the certificate of {name}."
-msgstr "{portal} traži da potpišete {form} sertifikatom na ime {name}."
-
-msgid "{portal} asks you to sign a document with the certificate of {name}."
-msgstr "{portal} traži da potpišete dokument sertifikatom na ime {name}."
-
-msgid "Steel does not know this document. Read it before you sign. Your signature can be as binding as your handwritten one."
-msgstr "Steel ne prepoznaje ovaj dokument. Pročitajte ga pre potpisivanja. Vaš potpis može da obavezuje isto kao svojeručni."
-
-msgid "Another program is logged in to the card. Steel ends that login when you sign."
-msgstr "Drugi program je prijavljen na karticu. Steel će tu prijavu prekinuti kada potpišete."
-
-msgid "Last PIN Attempt"
-msgstr "Poslednji pokušaj za PIN"
-
-msgid "If you enter a wrong PIN now, the card locks. Only the police (MUP) can unlock it."
-msgstr "Ako sada unesete pogrešan PIN, kartica će se zaključati. Samo policija (MUP) može da je otključa."
-
-msgid "C_ontinue"
-msgstr "_Nastavi"
-
-msgid "_Save…"
-msgstr "_Sačuvaj…"
-
-msgid "Only the start of the document shows. Save it to read all of it."
-msgstr "Prikazan je samo početak dokumenta. Sačuvajte ga da biste ga pročitali ceo."
-
-msgid "Document saved"
-msgstr "Dokument je sačuvan"
-
-msgid "Could not save the document"
-msgstr "Dokument nije sačuvan"
-
-msgid "Keep Steel Open"
-msgstr "Neka Steel bude otvoren"
-
-msgid "The page talks to Steel while its window is open."
-msgstr "Stranica komunicira sa Steel-om dok je njegov prozor otvoren."
-
-msgid "Choose “SmartBox” on the Page"
-msgstr "Izaberite „SmartBox“ na stranici"
-
-msgid "Leave the PIN field empty. Steel asks for your PIN."
-msgstr "Polje za PIN ostavite prazno. Steel će zatražiti vaš PIN."
-
-msgid "If It Does Not Work"
-msgstr "Ako ne radi"
-
-msgid "Chromium and Chrome"
-msgstr "Chromium i Chrome"
-
-msgid "The browser asks for permission to connect to the local network or to this device. Choose “Allow”."
-msgstr "Pregledač traži dozvolu za povezivanje sa lokalnom mrežom ili sa ovim uređajem. Izaberite „Dozvoli“ (Allow)."
-
-msgid "First Registration"
-msgstr "Prva registracija"
-
-msgid "It can still need an old Java applet. Steel cannot do that."
-msgstr "Može još uvek da traži stari Java aplet. Steel to ne može da zameni."
-
-msgid "ePorezi Help"
-msgstr "Pomoć za ePoreze"
-
-msgid "Could not open the browser"
-msgstr "Pregledač nije otvoren"
-
-msgid "ePorezi asked for something that Steel does not know ({operation})"
-msgstr "ePorezi traže nešto što Steel ne poznaje ({operation})"
-
-msgid "ePorezi asks for your signature"
-msgstr "ePorezi traže vaš potpis"
-
-msgid "Enter your PIN in Steel."
-msgstr "Unesite PIN u Steel-u."
-
-msgid "Signing…"
-msgstr "Potpisivanje…"
-
-msgid "The web page closed before it got the signature."
-msgstr "Veb stranica je zatvorena pre nego što je dobila potpis."
-
-msgid "The web page stopped the request. Nothing was signed."
-msgstr "Veb stranica je prekinula zahtev. Ništa nije potpisano."
-
-msgid "Login signed. Continue on the web page."
-msgstr "Prijava je potpisana. Nastavite na veb stranici."
-
-msgid "Signed: {name}"
-msgstr "Potpisano: {name}"
-
-msgid "Document signed"
-msgstr "Dokument je potpisan"
-
-msgid "The Card Is Locked"
-msgstr "Kartica je zaključana"
-
-msgid "There are no PIN attempts left. Only the police (MUP) can unlock the card."
-msgstr "Nema više pokušaja za PIN. Samo policija (MUP) može da otključa karticu."
-
-msgid "The Card Was Changed"
-msgstr "Kartica je zamenjena"
-
-msgid "Nothing was signed. Start again on the web page."
-msgstr "Ništa nije potpisano. Počnite ponovo na veb stranici."
-
-msgid "The Card Was Removed"
-msgstr "Kartica je izvađena"
-
-msgid "Nothing was signed. Insert the card and start again on the web page."
-msgstr "Ništa nije potpisano. Ubacite karticu i počnite ponovo na veb stranici."
-
-msgid "Wrong PIN"
-msgstr "Pogrešan PIN"
-
-msgid "One PIN Attempt Left"
-msgstr "Ostao je jedan pokušaj za PIN"
-
-msgid "Nothing was signed. Start again on the web page to confirm the last attempt."
-msgstr "Ništa nije potpisano. Počnite ponovo na veb stranici da biste potvrdili poslednji pokušaj."
-
-msgid "The Card Is in Use"
-msgstr "Kartica je zauzeta"
-
-msgid "Nothing was signed. Close the other program and start again on the web page."
-msgstr "Ništa nije potpisano. Zatvorite drugi program i počnite ponovo na veb stranici."
-
-msgid "Remove the Card"
-msgstr "Izvadite karticu"
-
-msgid "Steel does not know if the card signed. Check on the web page."
-msgstr "Steel ne zna da li je kartica potpisala. Proverite na veb stranici."
-
-msgid "Remove the Card Now"
-msgstr "Odmah izvadite karticu"
-
-msgid "Could Not Sign"
-msgstr "Potpisivanje nije uspelo"
-
-msgid "Nothing was signed. Remove the card, insert it again and start again on the web page."
-msgstr "Ništa nije potpisano. Izvadite karticu, ubacite je ponovo i počnite iznova na veb stranici."
-
-msgid "The card signed, but Steel did not send the signature to ePorezi."
-msgstr "Kartica je potpisala, ali Steel nije poslao potpis na ePoreze."
-
-msgid "The PIN was wrong and nothing was signed."
-msgstr "PIN je pogrešan i ništa nije potpisano."
-
-msgid "Nothing was signed."
-msgstr "Ništa nije potpisano."
-
-msgid "The card did not reset. Until you remove it, other programs might sign without your PIN."
-msgstr "Kartica nije resetovana. Dok je ne izvadite, drugi programi bi mogli da potpisuju bez vašeg PIN-a."
-
-msgid "Active while this window is open"
-msgstr "Aktivna dok je ovaj prozor otvoren"
-
-msgid "Ready"
-msgstr "Spremno"
-
-msgid "Another program uses the ePorezi connection. Close SmartBox and try again."
-msgstr "Drugi program koristi vezu za ePoreze. Zatvorite SmartBox i pokušajte ponovo."
-
-msgid "Port Busy"
-msgstr "Port zauzet"
-
-msgid "Other programs use all ePorezi ports. Close SmartBox and try again."
-msgstr "Drugi programi koriste sve portove za ePoreze. Zatvorite SmartBox i pokušajte ponovo."
-
-msgid "Not Available"
-msgstr "Nije dostupno"
-
-msgid "Portals"
-msgstr "Portali"
-
-msgid "Choose “SmartBox” and leave the PIN empty"
-msgstr "Izaberite „SmartBox“ i ostavite PIN prazan"
-
-msgid "Status"
-msgstr "Stanje"
-
-msgid "ePorezi connection"
-msgstr "Veza za ePoreze"
-
-msgid "{n} attempt left before the card locks"
-msgid_plural "{n} attempts left before the card locks"
-msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice"
-msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice"
-msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice"
-
-msgid "{n} attempt left before the card locks. Nothing was signed. To try again, start again on the web page."
-msgid_plural "{n} attempts left before the card locks. Nothing was signed. To try again, start again on the web page."
-msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."
-msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."
-msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."
-
-#: app/src/certificate_dialog.rs
-msgid "Certificate"
-msgstr "Sertifikat"
-
-#: app/src/pin_change.rs
-msgid "Changing the PIN…"
-msgstr "Menjanje PIN-a…"
-
-#: app/src/pin_change.rs
-msgid "PIN changed"
-msgstr "PIN je promenjen"
-
-#: app/src/pin_change.rs
-msgid "Each PIN needs at least 4 digits"
-msgstr "Svaki PIN mora imati najmanje 4 cifre"
-
-#: app/src/pin_change.rs
-msgid "The new PINs are not the same"
-msgstr "Novi PIN-ovi se ne poklapaju"
-
-#: app/src/pin_change.rs
-msgid "The new PIN is the same as the current PIN"
-msgstr "Novi PIN je isti kao trenutni"
-
-#: app/src/pin_change.rs
-msgid "Change PIN"
-msgstr "Promena PIN-a"
-
-#: app/src/pin_change.rs
-msgid "A PIN has 4 to 8 digits."
-msgstr "PIN ima od 4 do 8 cifara."
-
-#: app/src/pin_change.rs
-msgid "C_hange"
-msgstr "_Promeni"
-
-#: app/src/pin_change.rs
-msgid "Current PIN"
-msgstr "Trenutni PIN"
-
-#: app/src/pin_change.rs
-msgid "New PIN"
-msgstr "Novi PIN"
-
-#: app/src/pin_change.rs
-msgid "New PIN again"
-msgstr "Ponovite novi PIN"
-
-#: app/src/pin_change.rs
-msgid "Another program is logged in to the card. Steel ends that login when you change the PIN."
-msgstr "Drugi program je prijavljen na karticu. Steel će tu prijavu prekinuti kada promenite PIN."
-
-#: app/src/pin_change.rs
-msgid "The PIN did not change. Insert the card and try again."
-msgstr "PIN nije promenjen. Ubacite karticu i pokušajte ponovo."
-
-#: app/src/pin_change.rs
-msgid "The connection to the card broke during the change. Steel does not know which PIN is valid now. Next time, try the new PIN first. If it is wrong, use the old PIN."
-msgstr "Veza sa karticom je prekinuta tokom promene. Steel ne zna koji PIN sada važi. Sledeći put prvo probajte novi PIN. Ako nije ispravan, unesite stari."
-
-#: app/src/pin_change.rs
-msgid "The PIN did not change. Try again to confirm the last attempt."
-msgstr "PIN nije promenjen. Pokušajte ponovo da biste potvrdili poslednji pokušaj."
-
-#: app/src/pin_change.rs
-msgid "The PIN did not change. Close the other program and try again."
-msgstr "PIN nije promenjen. Zatvorite drugi program i pokušajte ponovo."
-
-#: app/src/pin_change.rs
-msgid "PIN Change Not Confirmed"
-msgstr "Promena PIN-a nije potvrđena"
-
-#: app/src/pin_change.rs
-msgid "Could Not Change the PIN"
-msgstr "PIN nije mogao da se promeni"
-
-#: app/src/pin_change.rs
-msgid "The PIN did not change. Remove the card, insert it again and try again."
-msgstr "PIN nije promenjen. Izvadite karticu, ponovo je ubacite i pokušajte opet."
-
-#: app/src/pin_change.rs
-msgid "The PIN changed."
-msgstr "PIN je promenjen."
-
-#: app/src/pin_change.rs
-msgid "The PIN was wrong and did not change."
-msgstr "PIN je bio pogrešan i nije promenjen."
-
-#: app/src/pin_change.rs
-msgid "The PIN did not change."
-msgstr "PIN nije promenjen."
-
-#: app/src/present.rs
-msgid "Copy Serial Number"
-msgstr "Kopiraj serijski broj"
-
-#: app/src/present.rs
-msgid "Copy Fingerprint"
-msgstr "Kopiraj otisak"
-
-#: app/src/present.rs
-msgid "Serial number copied"
-msgstr "Serijski broj je kopiran"
-
-#: app/src/present.rs
-msgid "Fingerprint copied"
-msgstr "Otisak je kopiran"
-
-#: app/src/present.rs
-msgid "Owner"
-msgstr "Vlasnik"
-
-#: app/src/present.rs
-msgid "Issuer"
-msgstr "Izdavalac"
-
-#: app/src/present.rs
-msgid "Valid from"
-msgstr "Važi od"
-
-#: app/src/present.rs
-msgid "Valid until"
-msgstr "Važi do"
-
-#: app/src/present.rs
-msgid "Use"
-msgstr "Namena"
-
-#: app/src/present.rs
-msgid "SHA-256 fingerprint"
-msgstr "SHA-256 otisak"
-
-#: app/src/present.rs
-msgid "If you type a wrong PIN, also in the browser, the card locks and only the police (MUP) can unlock it. The browser does not warn you."
-msgstr "Ako unesete pogrešan PIN, i u pregledaču, kartica će se zaključati i samo policija (MUP) može da je otključa. Pregledač vas neće upozoriti."
-
-#: app/src/present.rs
-msgid "The browser does not warn you about this. Type your PIN with care."
-msgstr "Pregledač vas na ovo ne upozorava. Pažljivo unesite PIN."
-
-#: app/src/signing.rs
-msgid "Steel refused a signature during the PIN change. Start again on the web page."
-msgstr "Steel je odbio potpisivanje tokom promene PIN-a. Počnite ponovo na veb stranici."
-
-#: app/src/sign_in_page.rs
-msgid "_Change PIN…"
-msgstr "_Promeni PIN…"
-
-#: app/src/pin_change.rs
-msgid "{n} attempt left before the card locks. The PIN did not change."
-msgid_plural "{n} attempts left before the card locks. The PIN did not change."
-msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice. PIN nije promenjen."
-msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice. PIN nije promenjen."
-msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice. PIN nije promenjen."
-
-#: app/src/pin_change.rs
-msgid "The PIN of no card changed. Try again."
-msgstr "Nijednoj kartici PIN nije promenjen. Pokušajte ponovo."
-
-#: app/src/browser.rs
-msgid "Install Browser Support?"
-msgstr "Instalirati podršku za pregledač?"
-
-#: app/src/browser.rs
-msgid "The browser needs it to use your card for eUprava. Steel writes two files in your home folder. An administrator password is not necessary."
-msgstr "Pregledaču je ova podrška potrebna da bi koristio vašu karticu za eUpravu. Steel upisuje dve datoteke u vašu ličnu fasciklu. Administratorska lozinka nije potrebna."
-
-#: app/src/browser.rs
-msgid "Open _Without It"
-msgstr "Otvori _bez nje"
-
-#: app/src/browser.rs
-msgid "_Install and Open"
-msgstr "_Instaliraj i otvori"
-
-#: app/src/browser.rs
-msgid "Reads your card"
-msgstr "Čita vašu karticu"
-
-#: app/src/browser.rs
-msgid "Tells the browser about it"
-msgstr "Pregledaču pokazuje gde je modul"
-
-#: app/src/browser.rs
-msgid "Could Not Install Browser Support"
-msgstr "Podrška za pregledač nije instalirana"
-
-#: app/src/browser.rs
-msgid "Steel did not write {file}, or someone changed it. If you replace the file, its settings are lost."
-msgstr "Datoteku {file} nije upisao Steel ili ju je neko izmenio. Ako je zamenite, njena podešavanja će biti izgubljena."
-
-#: app/src/browser.rs
-msgid "Replace the File?"
-msgstr "Zameniti datoteku?"
-
-#: app/src/browser.rs
-msgid "_Replace"
-msgstr "_Zameni"
-
-#: app/src/browser.rs
-msgid "Restart Your Browser"
-msgstr "Ponovo pokrenite pregledač"
-
-#: app/src/browser.rs
-msgid "Browser support is installed. If your browser is open, close all its windows and open it again."
-msgstr "Podrška za pregledač je instalirana. Ako je pregledač otvoren, zatvorite sve njegove prozore i ponovo ga otvorite."
-
-#: app/src/browser.rs
-msgid "Browser support removed"
-msgstr "Podrška za pregledač je uklonjena"
-
-#: app/src/browser.rs
-msgid "Could Not Remove Browser Support"
-msgstr "Podrška za pregledač nije uklonjena"
-
-#: app/src/browser.rs
-msgid "Steel cannot change {file}: {error}"
-msgstr "Steel ne može da izmeni {file}: {error}"
-
-#: app/src/browser.rs
-msgid "_OK"
-msgstr "_U redu"
-
-#: app/src/card_page.rs
-msgid "Run this command in a terminal. Then close Steel and start it again."
-msgstr "Pokrenite ovu naredbu u terminalu. Zatim zatvorite Steel i ponovo ga pokrenite."
-
-#: app/src/portals.rs
-msgid "Choose “Qualified certificate” on the Page"
-msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
-
-#: app/src/portals.rs
-msgid "Then choose your login certificate and type your PIN. Firefox asks for the PIN first and calls it a password."
-msgstr "Zatim izaberite sertifikat za prijavu i unesite PIN. Firefox prvo traži PIN i naziva ga lozinkom."
-
-#: app/src/portals.rs
-msgid "Restart the Browser"
-msgstr "Ponovo pokrenite pregledač"
-
-#: app/src/portals.rs
-msgid "Do this one time after the installation. Steel does not have to stay open."
-msgstr "Uradite to jednom posle instalacije. Steel ne mora da ostane otvoren."
-
-#: app/src/portals.rs
-msgid "Remove the Card After the Login"
-msgstr "Izvadite karticu posle prijave"
-
-#: app/src/portals.rs
-msgid "Until then, other programs can use your card without the PIN."
-msgstr "Do tada drugi programi mogu da koriste vašu karticu bez PIN-a."
-
-#: app/src/portals.rs
-msgid "The Browser Does Not Warn Before the Last PIN Attempt"
-msgstr "Pregledač ne upozorava pre poslednjeg pokušaja za PIN"
-
-#: app/src/portals.rs
-msgid "The Sign In view of Steel warns you when few attempts are left."
-msgstr "Prikaz „Prijava“ u programu Steel upozorava kada ostane malo pokušaja."
-
-#: app/src/portals.rs
-msgid "Browsers From Flathub or the Snap Store"
-msgstr "Pregledači sa Flathub-a ili iz Snap prodavnice"
-
-#: app/src/portals.rs
-msgid "Firefox and Chrome from there cannot use the card. Use the browser package of your distribution."
-msgstr "Firefox i Chrome odatle ne mogu da koriste karticu. Koristite paket pregledača iz svoje distribucije."
-
-#: app/src/portals.rs app/ui/sign-in-page.blp
-msgid "eUprava Help"
-msgstr "Pomoć za eUpravu"
-
-#: app/src/portals.rs
-msgid "Other Distributions Than Fedora"
-msgstr "Distribucije osim Fedora"
-
-#: app/src/portals.rs
-msgid "If the browser shows no certificate, close it and run one command in a terminal. The program modutil is in the package nss-tools or libnss3-tools."
-msgstr "Ako pregledač ne prikaže sertifikat, zatvorite ga i pokrenite jednu naredbu u terminalu. Program modutil je u paketu nss-tools ili libnss3-tools."
-
-#: app/src/sign_in_page.rs
-msgid "The module is installed. See eUprava Help if your browser does not find the card."
-msgstr "Modul je instaliran. Ako pregledač ne pronalazi karticu, pogledajte pomoć za eUpravu."
-
-#: app/src/sign_in_page.rs
-msgid "Installed"
-msgstr "Instalirano"
-
-#: app/src/sign_in_page.rs
-msgid "The browser cannot use your card for eUprava yet"
-msgstr "Pregledač još ne može da koristi vašu karticu za eUpravu"
-
-#: app/src/sign_in_page.rs
-msgid "Not Installed"
-msgstr "Nije instalirano"
-
-#: app/src/sign_in_page.rs
-msgid "_Install"
-msgstr "_Instaliraj"
-
-#: app/src/sign_in_page.rs
-msgid "This version of Steel has a different module"
-msgstr "Ova verzija programa Steel ima drugačiji modul"
-
-#: app/src/sign_in_page.rs
-msgid "Update Available"
-msgstr "Dostupno ažuriranje"
-
-#: app/src/sign_in_page.rs
-msgid "_Update"
-msgstr "_Ažuriraj"
-
-#: app/src/sign_in_page.rs
-msgid "The settings file was changed or cannot be read"
-msgstr "Datoteka s podešavanjima je izmenjena ili ne može da se pročita"
-
-#: app/src/sign_in_page.rs
-msgid "Needs Attention"
-msgstr "Potrebna provera"
-
-#: app/src/sign_in_page.rs
-msgid "_Replace…"
-msgstr "_Zameni…"
-
-#: app/src/sign_in_page.rs
-msgid "This build of Steel has no browser module"
-msgstr "Ovo izdanje programa Steel nema modul za pregledač"
-
-#: app/ui/card-page.blp
-msgid "_Close Steel"
-msgstr "_Zatvori Steel"
-
-#: app/ui/sign-in-page.blp
-msgid "Choose “Qualified certificate” on the page"
-msgstr "Izaberite „Kvalifikovani elektronski sertifikat“ na stranici"
-
-#: app/ui/sign-in-page.blp
-msgid "Browser support"
-msgstr "Podrška za pregledač"
-
-#: app/ui/sign-in-page.blp
-msgid "Browser Support Menu"
-msgstr "Meni podrške za pregledač"
-
-#: app/ui/sign-in-page.blp
-msgid "_Remove Browser Support"
-msgstr "_Ukloni podršku za pregledač"
+"vidite podatke sa kartice, sa fotografijom, i kopirate pojedinačne vrednosti"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:14
+msgid "Save the data as a PDF file or print it"
+msgstr "sačuvate podatke kao PDF datoteku ili ih odštampate"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:15
+msgid "Sign in to ePorezi and sign tax forms, without the SmartBox application"
+msgstr ""
+"se prijavite na ePoreze i potpišete poreske prijave bez programa SmartBox"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:16
+msgid "Set up Firefox and Chromium to sign in to eUprava with the card"
+msgstr "podesite Firefox i Chromium za prijavu na eUpravu karticom"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:17
+msgid "See how long the certificates of the card are valid, and change the PIN"
+msgstr "vidite dokle važe sertifikati sa kartice i promenite PIN"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:19
+msgid ""
+"Steel keeps no copy of the data and makes no connection to the internet."
+msgstr "Steel ne čuva kopiju podataka i ne povezuje se sa internetom."
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:20
+msgid ""
+"Steel is not an official application. It is not connected with the "
+"government of Serbia."
+msgstr "Steel nije zvaničan program. Nije povezan sa Vladom Republike Srbije."
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:34
+msgid "The data of a card, here of a fictional person"
+msgstr "Podaci sa kartice, ovde izmišljene osobe"
+
+#: data/me.dusansimic.Steel.metainfo.xml.in:38
+msgid "Sign in with the card"
+msgstr "Prijava karticom"

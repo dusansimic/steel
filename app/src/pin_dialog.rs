@@ -37,8 +37,9 @@ pub fn pin_dialog(
     if unknown {
         content.append(&warning());
     }
-    let entry = pin_entry("PIN");
-    entry.set_placeholder_text(Some("PIN"));
+    let name = gettext("PIN");
+    let entry = pin_entry(&name);
+    entry.set_placeholder_text(Some(&name));
     // Weak: the entry is a part of the dialog. A strong reference would keep
     // the dialog, the document and the name in memory for all time.
     entry.connect_changed(glib::clone!(
@@ -247,6 +248,8 @@ fn document_dialog(xml: &Rc<str>) -> adw::Dialog {
     let shown = &xml[..xml.floor_char_boundary(SHOWN_BYTES)];
     let text = gtk::TextView::builder()
         .editable(false)
+        // Tab goes to the next control and does not stay in the text.
+        .accepts_tab(false)
         .monospace(true)
         // A document can be one long line.
         .wrap_mode(gtk::WrapMode::Char)

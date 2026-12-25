@@ -173,7 +173,7 @@ def focused_menu_item(window):
 
 def remove_browser_support(window):
     """With the menu of the row "Browser support". The menu has one item, and it
-    has the focus. GTK gives this item no name, so the caller checks the result."""
+    has the focus. The test of the names is in `test_accessibility.py`."""
     window.click("Browser Support Menu")
     item = wait_until("the menu", lambda: focused_menu_item(window))
     assert item.get_action_iface().do_action(0), "the item was not pressed"

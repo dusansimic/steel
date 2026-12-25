@@ -9,7 +9,7 @@ use steel_card::time::Date;
 use steel_card::{Certificate, Role};
 
 use crate::present::{self, Level};
-use crate::{BridgeStatus, BrowserStatus, Certificates, State, certificate_dialog};
+use crate::{BridgeStatus, BrowserStatus, Certificates, State, certificate_dialog, menu_names};
 
 mod imp {
     use std::cell::RefCell;
@@ -62,7 +62,12 @@ mod imp {
         }
     }
 
-    impl ObjectImpl for SignInPage {}
+    impl ObjectImpl for SignInPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            menu_names::name_menu_items(&self.browser_menu);
+        }
+    }
     impl WidgetImpl for SignInPage {}
     impl BinImpl for SignInPage {}
 }
@@ -166,6 +171,8 @@ impl SignInPage {
 
     pub fn show_bridge(&self, status: BridgeStatus) {
         let imp = self.imp();
+        // Ready at the start of the window is not news.
+        let news = imp.bridge_row.is_visible() || status != BridgeStatus::Ready;
         let (subtitle, state, level) = match status {
             BridgeStatus::Ready => (
                 gettext("Active while this window is open"),
@@ -185,6 +192,13 @@ impl SignInPage {
                 Level::Bad,
             ),
         };
+        if news {
+            crate::announce(
+                self,
+                &format!("{state}. {subtitle}"),
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
         imp.bridge_row.set_subtitle(&subtitle);
         imp.bridge_state.set_label(&state);
         imp.bridge_state
@@ -200,6 +214,16 @@ impl SignInPage {
             State::Card(data) => data.attempts.and_then(present::attempts_warning),
             _ => None,
         };
+        // A warning that shows now is told one time, also from the Card view.
+        if let Some(warning) = &warning
+            && !(imp.attempts_group.is_visible() && imp.attempts_row.title() == warning.title)
+        {
+            crate::announce(
+                self,
+                &format!("{}. {}", warning.title, warning.detail),
+                gtk::AccessibleAnnouncementPriority::High,
+            );
+        }
         imp.attempts_group.set_visible(warning.is_some());
         let Some(warning) = warning else {
             return;

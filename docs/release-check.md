@@ -18,6 +18,11 @@ Use a new installation, or a new user with no Steel files.
 - [ ] `flatpak install --user steel-x86_64.flatpak` installs Steel and the
       runtime.
 - [ ] The app has its icon and name. About Steel shows the version of the tag.
+- [ ] "Licences of Other Software" on the Details page of About Steel opens the
+      notices.
+- [ ] `flatpak run --command=ls me.dusansimic.Steel
+      /app/share/licenses/me.dusansimic.Steel` shows `LICENSE`,
+      `THIRD_PARTY.md` and `licences.txt`.
 
 ## Real card
 
@@ -62,6 +67,37 @@ Start with 3 attempts.
 Never use a second wrong PIN on a real card. The warning before the last attempt
 is only tested with the virtual card: the scenario `test_e6_last_attempt` in the
 `e2e` job of the release must be green.
+
+## PIN change
+
+This part changes the PIN of a real card, and then changes it back. Do it only
+if a locked card is acceptable: only the police (MUP) can unlock it.
+
+Do not start this part when the Sign In view shows a warning about PIN attempts.
+Close the browser first. Know your PIN, and select a test PIN that you can
+remember.
+
+- [ ] Open "Change PIN…". Type the current PIN, the test PIN, and a different
+      PIN in the third field. "Change" stays off. Cancel the dialog.
+- [ ] Change the PIN to the test PIN. Steel shows "PIN changed".
+- [ ] Remove the card and insert it again. Log in to ePorezi with the test PIN.
+- [ ] Change the PIN back. Steel shows "PIN changed".
+- [ ] Remove the card and insert it again. Log in to ePorezi with your PIN. The
+      card has 3 attempts.
+
+Stop after the first wrong PIN. When Steel shows "PIN Change Not Confirmed", the
+card has the old PIN or the new PIN. At the next login, type the new PIN one
+time. If it is wrong, type the old PIN. A correct PIN gives 3 attempts again. If
+both are wrong, stop: the card has one attempt left.
+
+## Keyboard and screen reader
+
+The automatic tests check the names of the controls. Only a person hears them.
+
+- [ ] Without a mouse, open each view and dialog. Tab reaches each control, and
+      Escape closes each dialog that can close.
+- [ ] With the screen reader of GNOME (Super+Alt+S), each button has a name. It
+      reads a new warning, a message and the change of a status.
 
 ## Removal
 

@@ -60,6 +60,10 @@ run = "build-aux/flatpak/smoke.sh"
 description = "Make the Cargo sources of the Flatpak again from Cargo.lock"
 run = "build-aux/in-container.sh build-aux/flatpak/cargo-sources.py"
 
+[licences]
+description = "Write the notices of other projects into data/licences.txt"
+run = "build-aux/in-container.sh build-aux/licences.py"
+
 ["watch:eporezi"]
 description = "Check if the ePorezi login page changed"
 run = "build-aux/in-container.sh build-aux/watch/eporezi.py"

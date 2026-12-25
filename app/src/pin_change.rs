@@ -327,6 +327,10 @@ impl Form {
                 };
                 let problem = check(&current.text(), &new.text(), &again.text()).err();
                 let (text, style) = problem.unwrap_or(Problem::Incomplete).message();
+                // The other messages only explain why the button is off.
+                if style == "error" && message.label() != text {
+                    message.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
+                }
                 message.set_label(&text);
                 message.set_css_classes(&[style]);
                 if let Some(dialog) = dialog.upgrade() {

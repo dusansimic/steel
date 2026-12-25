@@ -79,7 +79,9 @@ template $SteelCardPage: Adw.Bin {
     StackPage {
       name: "reader";
 
-      child: ScrolledWindow {
+      child: ScrolledWindow reader_scroll {
+        // Without a role, it cannot have a name.
+        accessible-role: group;
         hscrollbar-policy: never;
 
         Adw.Clamp {
