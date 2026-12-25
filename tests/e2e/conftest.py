@@ -154,7 +154,7 @@ class App:
         assert "envelopaEPrijave" not in log, "the document is in the log"
         # A time or a process number can contain the digits of a PIN.
         log = re.sub(r"\d\d:\d\d:\d\d\.\d+|:\d+\)", "", log)
-        for pin in ("1234", "4321", eporezi.PAGE_PIN):
+        for pin in ("1234", "4321", "246813", eporezi.PAGE_PIN):
             assert pin not in log, "a PIN is in the log"
 
     def screenshot(self, name):

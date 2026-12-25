@@ -13,10 +13,12 @@ mod application;
 mod bridge;
 mod card_page;
 mod card_picture;
+mod certificate_dialog;
 #[cfg(feature = "demo")]
 pub mod demo;
 mod export;
 pub mod photo;
+mod pin_change;
 mod pin_dialog;
 mod portals;
 mod present;

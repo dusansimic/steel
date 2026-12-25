@@ -6,6 +6,7 @@ use steel_bridge::{Config, SignRequest};
 use crate::bridge::{self, Bridge, BridgeStatus, PageEvent, PageReply};
 use crate::card_page::CardPage;
 use crate::export::Export;
+use crate::pin_change::PinChange;
 use crate::sign_in_page::SignInPage;
 use crate::signing::{self, Signing};
 use crate::worker::{Insertion, Message, Update, Worker};
@@ -31,6 +32,7 @@ mod imp {
         /// The insertion that the last state of the worker is about.
         pub insertion: Cell<Insertion>,
         pub export: Export,
+        pub(crate) pin_change: PinChange,
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
         /// The `ePorezi` bridge, while the window is open.
@@ -61,6 +63,7 @@ mod imp {
             self.parent_constructed();
             self.obj().add_actions();
             self.export.add_actions(&self.obj());
+            self.pin_change.add_actions(&self.obj());
             window_state::restore(&*self.obj());
         }
 
@@ -126,6 +129,8 @@ impl Window {
         let announcement = imp.card_page.show_state(state, today);
         imp.sign_in_page.show_state(state, today);
         imp.export.show_state(state);
+        imp.pin_change.show_state(state);
+        self.update_pin_change();
         if imp.state_name.replace(state.name()) != state.name() {
             glib::g_debug!("steel", "state: {}", state.name());
             if let Some(text) = announcement {
@@ -193,6 +198,21 @@ impl Window {
 
     pub(crate) fn signing(&self) -> &Signing {
         &self.imp().signing
+    }
+
+    pub(crate) fn pin_change(&self) -> &PinChange {
+        &self.imp().pin_change
+    }
+
+    /// Call it when a signature or a PIN change starts or ends.
+    pub(crate) fn update_pin_change(&self) {
+        let imp = self.imp();
+        imp.pin_change.update(imp.signing.is_active());
+    }
+
+    /// The insertion of the card on the screen.
+    pub(crate) fn insertion(&self) -> Insertion {
+        self.imp().insertion.get()
     }
 
     pub(crate) fn ask_worker(&self, message: Message) {

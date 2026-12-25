@@ -1,6 +1,9 @@
 //! The `ePorezi` signature: the PIN dialog and the Sign In view, with the
 //! virtual card and a page that the test plays.
 
+// The test modules take the helpers of their parent.
+#![allow(clippy::wildcard_imports)]
+
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -57,16 +60,19 @@ const LOGIN: &str = "<envelopaEPrijave><timestamp>1798196400</timestamp></envelo
 
 /// What a test does to the card while the window uses it.
 #[derive(Default)]
-struct Hooks {
+pub(crate) struct Hooks {
     /// Held by a test: a transaction waits before it starts, as when another
     /// program has the card.
-    busy: Arc<Mutex<()>>,
-    /// Held by a test: the signature command waits. The card has the PIN then.
-    slow: Mutex<()>,
-    /// The worker is at the signature command.
-    signing: AtomicBool,
+    pub(crate) busy: Arc<Mutex<()>>,
+    /// Held by a test: the command that signs or changes the PIN waits. The
+    /// card has a PIN then.
+    pub(crate) slow: Mutex<()>,
+    /// The worker is at that command.
+    pub(crate) working: AtomicBool,
     /// The card does not reset at the end of an operation.
-    no_reset: AtomicBool,
+    pub(crate) no_reset: AtomicBool,
+    /// The card changes the PIN, but its answer does not arrive.
+    pub(crate) lost_change: AtomicBool,
     /// The worker dies at the signature command.
     crash: AtomicBool,
 }
@@ -103,12 +109,18 @@ struct Slow<'a> {
 
 impl Channel for Slow<'_> {
     fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error> {
-        if command.get(1) == Some(&0x2A) {
-            self.hooks.signing.store(true, Ordering::SeqCst);
+        let instruction = command.get(1).copied();
+        let change = instruction == Some(0x24);
+        if change || instruction == Some(0x2A) {
+            self.hooks.working.store(true, Ordering::SeqCst);
             drop(self.hooks.slow.lock().unwrap());
             assert!(!self.hooks.crash.load(Ordering::SeqCst), "a planned crash");
         }
-        self.channel.transmit(command)
+        let answer = self.channel.transmit(command);
+        if change && self.hooks.lost_change.load(Ordering::SeqCst) {
+            return Err(Error::CardRemoved);
+        }
+        answer
     }
 
     fn reset(&mut self) -> Result<(), Error> {
@@ -133,17 +145,30 @@ impl PageReply for Page {
 }
 
 /// A window with a card in its reader.
-struct Desk {
-    window: Window,
-    card: Arc<Mutex<VirtualCard>>,
-    hooks: Arc<Hooks>,
-    worker: worker::Worker,
+pub(crate) struct Desk {
+    pub(crate) window: Window,
+    pub(crate) card: Arc<Mutex<VirtualCard>>,
+    pub(crate) hooks: Arc<Hooks>,
+    pub(crate) worker: worker::Worker,
     certificate: Vec<u8>,
 }
 
 impl Desk {
-    fn new(application: &adw::Application, scenario: Scenario, width: i32, height: i32) -> Self {
-        let mut card = card(scenario);
+    pub(crate) fn new(
+        application: &adw::Application,
+        scenario: Scenario,
+        width: i32,
+        height: i32,
+    ) -> Self {
+        Self::with(application, card(scenario), width, height)
+    }
+
+    pub(crate) fn with(
+        application: &adw::Application,
+        mut card: VirtualCard,
+        width: i32,
+        height: i32,
+    ) -> Self {
         let certificate = Card::new(&mut card)
             .certificates()
             .expect("the certificates")
@@ -195,19 +220,19 @@ impl Desk {
         (answer, cancelled)
     }
 
-    fn login(&self) -> Receiver<Answer> {
+    pub(crate) fn login(&self) -> Receiver<Answer> {
         self.ask(self.request(Purpose::Login, LOGIN)).0
     }
 
     /// The number of commands with a PIN that the card got.
-    fn pins(&self) -> usize {
+    pub(crate) fn pins(&self) -> usize {
         let card = self.card.lock().unwrap();
         card.received().iter().filter(|c| c.carries_pin()).count()
     }
 }
 
 /// The dialog on the screen with this heading.
-fn dialog(window: &Window, heading: &str) -> adw::AlertDialog {
+pub(crate) fn dialog(window: &Window, heading: &str) -> adw::AlertDialog {
     let heading = translated(heading);
     let find = || {
         window
@@ -221,7 +246,7 @@ fn dialog(window: &Window, heading: &str) -> adw::AlertDialog {
     find().expect("the dialog")
 }
 
-fn button(root: &impl IsA<gtk::Widget>, label: &str) -> gtk::Button {
+pub(crate) fn button(root: &impl IsA<gtk::Widget>, label: &str) -> gtk::Button {
     let label = translated(label);
     all::<gtk::Button>(root)
         .into_iter()
@@ -233,7 +258,7 @@ fn entry(dialog: &adw::AlertDialog) -> gtk::Entry {
     all::<gtk::Entry>(dialog).remove(0)
 }
 
-fn answer(answers: &Receiver<Answer>) -> Answer {
+pub(crate) fn answer(answers: &Receiver<Answer>) -> Answer {
     let mut answer = None;
     wait_until("the answer", || {
         answer = answers.try_recv().ok();
@@ -243,7 +268,7 @@ fn answer(answers: &Receiver<Answer>) -> Answer {
     answer.expect("an answer")
 }
 
-fn closed(window: &Window) {
+pub(crate) fn closed(window: &Window) {
     wait_until("no dialog", || window.visible_dialog().is_none());
 }
 
@@ -254,7 +279,7 @@ fn sign(window: &Window, pin: &str) {
     button(&dialog, "_Sign").emit_clicked();
 }
 
-fn close_message(window: &Window, heading: &str) {
+pub(crate) fn close_message(window: &Window, heading: &str) {
     button(&dialog(window, heading), "_Close").emit_clicked();
     closed(window);
 }
@@ -286,7 +311,7 @@ fn dialog_tells_what_is_signed(application: &adw::Application) {
         ),
     ] {
         let mut request = desk.request(purpose.clone(), LOGIN);
-        request.origin = origin.to_owned();
+        origin.clone_into(&mut request.origin);
         let (answers, _) = desk.ask(request);
         let dialog = dialog(window, heading);
         let portal = if origin == PRODUCTION {
@@ -312,7 +337,7 @@ fn dialog_tells_what_is_signed(application: &adw::Application) {
     assert_eq!(desk.pins(), 0);
 }
 
-fn translated_attempts(number: u32) -> String {
+pub(crate) fn translated_attempts(number: u32) -> String {
     let text = gettextrs::ngettext(
         "{n} attempt left before the card locks",
         "{n} attempts left before the card locks",
@@ -718,7 +743,7 @@ fn bridge_status(application: &adw::Application) {
 /// Takes the lock of a card that another program uses. The thread gives it back
 /// when the test drops the sender, or after a time, so that a test that fails
 /// does not wait for ever.
-fn another_program(busy: &Arc<Mutex<()>>) -> Sender<()> {
+pub(crate) fn another_program(busy: &Arc<Mutex<()>>) -> Sender<()> {
     let (release, released) = mpsc::channel();
     let (taken, is_taken) = mpsc::channel();
     let busy = Arc::clone(busy);
@@ -811,7 +836,7 @@ fn quit_waits_for_the_reset(application: &adw::Application) {
     let slow = desk.hooks.slow.lock().unwrap();
     sign(window, PIN);
     wait_until("the signature", || {
-        desk.hooks.signing.load(Ordering::SeqCst)
+        desk.hooks.working.load(Ordering::SeqCst)
     });
     // The card has the PIN now.
     application.activate_action("quit", None);
@@ -866,7 +891,7 @@ fn card_that_did_not_reset(application: &adw::Application) {
     let slow = desk.hooks.slow.lock().unwrap();
     sign(window, PIN);
     wait_until("the signature", || {
-        desk.hooks.signing.load(Ordering::SeqCst)
+        desk.hooks.working.load(Ordering::SeqCst)
     });
     // The user closes the window, and then the reset fails.
     window.close();
@@ -957,6 +982,102 @@ fn dialog_leaves_the_memory(application: &adw::Application) {
     assert_eq!(Rc::strong_count(&xml), 1, "the document stays in memory");
 }
 
+/// The dialogs that ask.
+fn question_shots(
+    application: &adw::Application,
+    (width, height): (i32, i32),
+    shot: &impl Fn(&Window, &str),
+    form: &Purpose,
+    document: &str,
+) {
+    for (name, scenario, purpose, heading) in [
+        (
+            "pin-login",
+            Scenario::Normal,
+            Purpose::Login,
+            "Sign In to ePorezi?",
+        ),
+        ("pin-form", Scenario::Normal, form.clone(), "Sign Tax Form?"),
+        (
+            "pin-unknown",
+            Scenario::Normal,
+            Purpose::Unknown,
+            "Sign Unknown Document?",
+        ),
+        (
+            "pin-last",
+            Scenario::OneAttemptLeft,
+            Purpose::Login,
+            "Last PIN Attempt",
+        ),
+        (
+            "pin-locked",
+            Scenario::Locked,
+            Purpose::Login,
+            "The Card Is Locked",
+        ),
+    ] {
+        let desk = Desk::new(application, scenario, width, height);
+        let (_answers, _) = desk.ask(desk.request(purpose, document));
+        let dialog = dialog(&desk.window, heading);
+        if name == "pin-form" {
+            entry(&dialog).set_text("1234");
+        }
+        shot(&desk.window, name);
+        if name == "pin-unknown" {
+            button(&dialog, "Show _Document").emit_clicked();
+            pump(Duration::from_millis(300));
+            shot(&desk.window, "pin-document");
+        }
+        if name == "pin-last" {
+            button(&dialog, "C_ontinue").emit_clicked();
+            self::dialog(&desk.window, "Sign In to ePorezi?");
+            shot(&desk.window, "pin-last-entry");
+        }
+        desk.window.destroy();
+    }
+}
+
+/// The messages and the Sign In view.
+fn result_shots(
+    application: &adw::Application,
+    (width, height): (i32, i32),
+    shot: &impl Fn(&Window, &str),
+) {
+    let desk = Desk::new(application, Scenario::Normal, width, height);
+    let _answers = desk.login();
+    sign(&desk.window, "0000");
+    self::dialog(&desk.window, "Wrong PIN");
+    shot(&desk.window, "pin-wrong");
+    desk.window.destroy();
+
+    let desk = Desk::new(application, Scenario::Normal, width, height);
+    desk.hooks.no_reset.store(true, Ordering::SeqCst);
+    let _answers = desk.login();
+    sign(&desk.window, PIN);
+    self::dialog(&desk.window, "Remove the Card Now");
+    shot(&desk.window, "pin-not-reset");
+    desk.window.destroy();
+
+    for (name, status) in [
+        ("sign-in-ready", BridgeStatus::Ready),
+        ("sign-in-port-busy", BridgeStatus::OtherPort),
+        ("sign-in-unavailable", BridgeStatus::Unavailable),
+    ] {
+        let desk = Desk::new(application, Scenario::Normal, width, height);
+        desk.window.show_bridge(status);
+        view(&desk.window, "sign-in");
+        shot(&desk.window, name);
+        if name == "sign-in-ready" {
+            WidgetExt::activate_action(&desk.window, "win.eporezi-help", None)
+                .expect("the action exists");
+            wait_until("the help", || desk.window.visible_dialog().is_some());
+            shot(&desk.window, "eporezi-help");
+        }
+        desk.window.destroy();
+    }
+}
+
 fn screenshots(application: &adw::Application) {
     let output = PathBuf::from(
         std::env::var_os("STEEL_SCREENSHOTS").unwrap_or_else(|| "screenshots".into()),
@@ -980,84 +1101,8 @@ fn screenshots(application: &adw::Application) {
             let shot = |window: &Window, name: &str| {
                 screenshot(window, &output.join(format!("{name}-{theme}-{width}.png")));
             };
-            for (name, scenario, purpose, heading) in [
-                (
-                    "pin-login",
-                    Scenario::Normal,
-                    Purpose::Login,
-                    "Sign In to ePorezi?",
-                ),
-                ("pin-form", Scenario::Normal, form.clone(), "Sign Tax Form?"),
-                (
-                    "pin-unknown",
-                    Scenario::Normal,
-                    Purpose::Unknown,
-                    "Sign Unknown Document?",
-                ),
-                (
-                    "pin-last",
-                    Scenario::OneAttemptLeft,
-                    Purpose::Login,
-                    "Last PIN Attempt",
-                ),
-                (
-                    "pin-locked",
-                    Scenario::Locked,
-                    Purpose::Login,
-                    "The Card Is Locked",
-                ),
-            ] {
-                let desk = Desk::new(application, scenario, width, height);
-                let (_answers, _) = desk.ask(desk.request(purpose, &long));
-                let dialog = dialog(&desk.window, heading);
-                if name == "pin-form" {
-                    entry(&dialog).set_text("1234");
-                }
-                shot(&desk.window, name);
-                if name == "pin-unknown" {
-                    button(&dialog, "Show _Document").emit_clicked();
-                    pump(Duration::from_millis(300));
-                    shot(&desk.window, "pin-document");
-                }
-                if name == "pin-last" {
-                    button(&dialog, "C_ontinue").emit_clicked();
-                    self::dialog(&desk.window, "Sign In to ePorezi?");
-                    shot(&desk.window, "pin-last-entry");
-                }
-                desk.window.destroy();
-            }
-            let desk = Desk::new(application, Scenario::Normal, width, height);
-            let _answers = desk.login();
-            sign(&desk.window, "0000");
-            self::dialog(&desk.window, "Wrong PIN");
-            shot(&desk.window, "pin-wrong");
-            desk.window.destroy();
-
-            let desk = Desk::new(application, Scenario::Normal, width, height);
-            desk.hooks.no_reset.store(true, Ordering::SeqCst);
-            let _answers = desk.login();
-            sign(&desk.window, PIN);
-            self::dialog(&desk.window, "Remove the Card Now");
-            shot(&desk.window, "pin-not-reset");
-            desk.window.destroy();
-
-            for (name, status) in [
-                ("sign-in-ready", BridgeStatus::Ready),
-                ("sign-in-port-busy", BridgeStatus::OtherPort),
-                ("sign-in-unavailable", BridgeStatus::Unavailable),
-            ] {
-                let desk = Desk::new(application, Scenario::Normal, width, height);
-                desk.window.show_bridge(status);
-                view(&desk.window, "sign-in");
-                shot(&desk.window, name);
-                if name == "sign-in-ready" {
-                    WidgetExt::activate_action(&desk.window, "win.eporezi-help", None)
-                        .expect("the action exists");
-                    wait_until("the help", || desk.window.visible_dialog().is_some());
-                    shot(&desk.window, "eporezi-help");
-                }
-                desk.window.destroy();
-            }
+            question_shots(application, (width, height), &shot, &form, &long);
+            result_shots(application, (width, height), &shot);
         }
     }
     style.set_color_scheme(adw::ColorScheme::Default);

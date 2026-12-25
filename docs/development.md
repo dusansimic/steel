@@ -64,6 +64,9 @@ dialog. Each insertion of a card has a number. A signature carries the number of
 the card that the dialog was opened for, so no other card gets the PIN. Start
 Steel with `--test-portal` to accept the test portal too.
 
+The PIN change (`pin_change.rs`) goes the same way, and only one of the two
+dialogs runs at a time.
+
 The interface tests (`app/tests/gui.rs`) run one time in each language. `mise run
 test:gui -- copy` runs only the tests that have `copy` in the name.
 

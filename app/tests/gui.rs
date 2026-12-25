@@ -21,6 +21,8 @@ use steel_virtual_card::{Scenario, VirtualCard};
 
 const READER: &str = "ACS ACR39U";
 
+#[path = "gui/pin.rs"]
+mod pin;
 #[path = "gui/sign.rs"]
 mod sign;
 
@@ -80,7 +82,7 @@ fn main() {
 
     let filter = std::env::args().nth(1).unwrap_or_default();
     let language = language();
-    let tests = TESTS.iter().chain(sign::TESTS);
+    let tests = TESTS.iter().chain(sign::TESTS).chain(pin::TESTS);
     for (name, test) in tests.filter(|(name, _)| name.contains(&filter)) {
         test(&application);
         println!("test {name} [{language}] ... ok");
@@ -735,12 +737,18 @@ fn pdf_has_each_field(application: &adw::Application) {
 fn long_values() -> CardData {
     let mut data = normal();
     let mut identity = (*data.identity).clone();
-    identity.person.surname = "Константиновић-Стефановић ".repeat(8).trim().to_owned();
-    identity.person.given_name = "Анастасија Теодора ".repeat(6).trim().to_owned();
-    identity.document.authority = "Полицијска управа за град Београд "
+    "Константиновић-Стефановић "
+        .repeat(8)
+        .trim()
+        .clone_into(&mut identity.person.surname);
+    "Анастасија Теодора "
+        .repeat(6)
+        .trim()
+        .clone_into(&mut identity.person.given_name);
+    "Полицијска управа за град Београд "
         .repeat(5)
         .trim()
-        .to_owned();
+        .clone_into(&mut identity.document.authority);
     // A word without a place to break.
     identity.address.street = "Дугачкаулица".repeat(30);
     // More than one page.
@@ -831,7 +839,7 @@ fn file_dialogs() -> usize {
         .count()
 }
 
-/// A local future that is ready while GTK makes the PDF. GLib aborts the
+/// A local future that is ready while GTK makes the PDF. `GLib` aborts the
 /// process if the export runs inside a future.
 #[allow(deprecated)]
 fn futures_run_during_the_export(application: &adw::Application) {
@@ -1148,8 +1156,8 @@ fn long_names_stay_above_the_number(application: &adw::Application) {
     let number_area = |given_name: &str, surname: &str| {
         let mut data = normal();
         let mut identity = (*data.identity).clone();
-        identity.person.given_name = given_name.to_owned();
-        identity.person.surname = surname.to_owned();
+        given_name.clone_into(&mut identity.person.given_name);
+        surname.clone_into(&mut identity.person.surname);
         data.identity = Arc::new(identity);
         show(&window, &State::Card(data));
         let picture = all::<gtk::Widget>(&window)
@@ -1380,15 +1388,9 @@ fn screenshot(window: &Window, file: &PathBuf) {
         .expect("the file is writable");
 }
 
-fn screenshots(application: &adw::Application) {
-    let output = PathBuf::from(
-        std::env::var_os("STEEL_SCREENSHOTS").unwrap_or_else(|| "screenshots".into()),
-    )
-    .join(language());
-    std::fs::create_dir_all(&output).expect("the directory is writable");
-
-    let card = State::Card(normal());
-    let mut states: Vec<(&str, &str, State)> = states_without_data()
+/// The name, the view and the state of each screenshot of a whole window.
+fn screenshot_states(card: &State) -> Vec<(&'static str, &'static str, State)> {
+    let mut states: Vec<_> = states_without_data()
         .into_iter()
         .map(|(name, state, _)| (name, "card", state))
         .collect();
@@ -1442,7 +1444,18 @@ fn screenshots(application: &adw::Application) {
             State::Card(with_certificates(Certificates::Unreadable)),
         ),
     ]);
+    states
+}
 
+fn screenshots(application: &adw::Application) {
+    let output = PathBuf::from(
+        std::env::var_os("STEEL_SCREENSHOTS").unwrap_or_else(|| "screenshots".into()),
+    )
+    .join(language());
+    std::fs::create_dir_all(&output).expect("the directory is writable");
+
+    let card = State::Card(normal());
+    let states = screenshot_states(&card);
     let style = adw::StyleManager::default();
     for (theme, scheme) in [
         ("light", adw::ColorScheme::ForceLight),

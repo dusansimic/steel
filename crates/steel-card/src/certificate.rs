@@ -3,7 +3,7 @@ use std::io::Read;
 
 use flate2::read::ZlibDecoder;
 use time::{Date, OffsetDateTime};
-use x509_parser::prelude::{FromDer, X509Certificate};
+use x509_parser::prelude::{FromDer, X509Certificate, X509Name};
 use x509_parser::public_key::PublicKey;
 
 use crate::{Error, Validity, tlv};
@@ -59,6 +59,10 @@ pub struct Certificate {
     pub role: Role,
     /// The common name of the subject.
     pub common_name: String,
+    /// The common name of the issuer.
+    pub issuer: String,
+    /// Big-endian, without zeros at the start.
+    pub serial_number: Vec<u8>,
     pub not_before: OffsetDateTime,
     pub not_after: OffsetDateTime,
     /// `None` when the card has no private key for this certificate.
@@ -96,12 +100,14 @@ impl Certificate {
         } else {
             Role::Authentication
         };
-        let common_name = parsed
-            .subject()
-            .iter_common_name()
-            .next()
-            .and_then(|name| name.as_str().ok())
-            .map_or_default(tlv::clean);
+        let common_name = first_common_name(parsed.subject());
+        let issuer = first_common_name(parsed.issuer());
+        let serial_number = parsed
+            .raw_serial()
+            .iter()
+            .copied()
+            .skip_while(|&b| b == 0)
+            .collect();
         let not_before = parsed.validity().not_before.to_datetime();
         let not_after = parsed.validity().not_after.to_datetime();
         let public_key = match parsed.public_key().parsed() {
@@ -112,12 +118,21 @@ impl Certificate {
             der,
             role,
             common_name,
+            issuer,
+            serial_number,
             not_before,
             not_after,
             key: None,
         };
         Ok((certificate, public_key))
     }
+}
+
+fn first_common_name(name: &X509Name<'_>) -> String {
+    name.iter_common_name()
+        .next()
+        .and_then(|name| name.as_str().ok())
+        .map_or_default(tlv::clean)
 }
 
 /// `content` is a certificate file without its 2 byte length: 4 bytes of
@@ -195,6 +210,9 @@ mod tests {
         let der = params.self_signed(&NoKey).unwrap().der().to_vec();
         let (certificate, _) = Certificate::parse(der).unwrap();
         assert_eq!(certificate.common_name, "Милица Петровић");
+        // Self-signed, and the serial number has no leading zero.
+        assert_eq!(certificate.issuer, "Милица Петровић");
+        assert_eq!(certificate.serial_number, [1]);
     }
 
     #[test]

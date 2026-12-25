@@ -37,6 +37,8 @@ pub enum Copyable {
     PersonalNumber,
     DocumentNumber,
     Address,
+    CertificateSerial,
+    CertificateFingerprint,
 }
 
 impl Copyable {
@@ -45,6 +47,8 @@ impl Copyable {
             Self::PersonalNumber => gettext("Copy Personal Number"),
             Self::DocumentNumber => gettext("Copy Document Number"),
             Self::Address => gettext("Copy Address"),
+            Self::CertificateSerial => gettext("Copy Serial Number"),
+            Self::CertificateFingerprint => gettext("Copy Fingerprint"),
         }
     }
 
@@ -53,6 +57,8 @@ impl Copyable {
             Self::PersonalNumber => gettext("Personal number copied"),
             Self::DocumentNumber => gettext("Document number copied"),
             Self::Address => gettext("Address copied"),
+            Self::CertificateSerial => gettext("Serial number copied"),
+            Self::CertificateFingerprint => gettext("Fingerprint copied"),
         }
     }
 }
@@ -150,6 +156,91 @@ pub fn certificate_row(certificate: &Certificate, today: Date) -> CertificateRow
     )
 }
 
+fn role_name(role: Role) -> String {
+    match role {
+        Role::Authentication => gettext("Login"),
+        Role::Signature => gettext("Signature"),
+    }
+}
+
+/// `0A FF`. The spaces are where a long value wraps.
+fn hex_pairs(bytes: &[u8]) -> String {
+    let pairs: Vec<String> = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+    pairs.join(" ")
+}
+
+/// The details of a certificate.
+pub fn certificate_fields(certificate: &Certificate) -> Vec<Field> {
+    let fingerprint = glib::compute_checksum_for_data(glib::ChecksumType::Sha256, &certificate.der)
+        .unwrap_or_default();
+    let fingerprint: Vec<&str> = fingerprint
+        .as_bytes()
+        .chunks(2)
+        .filter_map(|pair| std::str::from_utf8(pair).ok())
+        .collect();
+    fields([
+        (gettext("Owner"), certificate.common_name.clone(), None),
+        (gettext("Issuer"), certificate.issuer.clone(), None),
+        (
+            gettext("Serial number"),
+            hex_pairs(&certificate.serial_number),
+            Some(Copyable::CertificateSerial),
+        ),
+        (
+            gettext("Valid from"),
+            date(certificate.not_before.date()),
+            None,
+        ),
+        (
+            gettext("Valid until"),
+            date(certificate.not_after.date()),
+            None,
+        ),
+        (gettext("Use"), role_name(certificate.role), None),
+        (
+            gettext("SHA-256 fingerprint"),
+            fingerprint.join(" ").to_uppercase(),
+            Some(Copyable::CertificateFingerprint),
+        ),
+    ])
+}
+
+/// The warning about a low number of PIN attempts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttemptsWarning {
+    pub title: String,
+    pub detail: String,
+    /// The next wrong PIN locks the card, or it is locked.
+    pub severe: bool,
+}
+
+/// `None` with all three attempts. A login in a browser gives no warning, so
+/// the user must see it here.
+pub fn attempts_warning(attempts: u8) -> Option<AttemptsWarning> {
+    let (title, detail) = match attempts {
+        0 => (
+            gettext("The Card Is Locked"),
+            gettext("There are no PIN attempts left. Only the police (MUP) can unlock the card."),
+        ),
+        1 => (
+            crate::pin_dialog::attempts_text(attempts),
+            gettext(
+                "If you type a wrong PIN, also in the browser, the card locks and only the police (MUP) can unlock it. The browser does not warn you.",
+            ),
+        ),
+        2 => (
+            crate::pin_dialog::attempts_text(attempts),
+            gettext("The browser does not warn you about this. Type your PIN with care."),
+        ),
+        _ => return None,
+    };
+    Some(AttemptsWarning {
+        title,
+        detail,
+        severe: attempts < 2,
+    })
+}
+
 fn certificate_row_for(role: Role, validity: Validity, expiry: Date) -> CertificateRow {
     let detail = validity_text(validity, expiry);
     let state = match validity {
@@ -158,10 +249,7 @@ fn certificate_row_for(role: Role, validity: Validity, expiry: Date) -> Certific
         Validity::Expired => gettext("Expired"),
     };
     CertificateRow {
-        name: match role {
-            Role::Authentication => gettext("Login"),
-            Role::Signature => gettext("Signature"),
-        },
+        name: role_name(role),
         detail: detail.text,
         state: Status {
             level: detail.level,
@@ -394,6 +482,44 @@ mod tests {
                 "Entrance"
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_warning_shows_below_three_attempts() {
+        assert_eq!(attempts_warning(3), None);
+        let severe: Vec<bool> = (0..3)
+            .map(|attempts| attempts_warning(attempts).unwrap().severe)
+            .collect();
+        assert_eq!(severe, [true, true, false]);
+    }
+
+    #[test]
+    fn certificate_details() {
+        let card = VirtualCard::new(DocumentKind::IdentityCard, Scenario::Normal);
+        let list = Card::new(card).certificates().unwrap().list;
+        let signature = &list[1];
+        let fields = certificate_fields(signature);
+        assert_eq!(value(&fields, "Serial number"), Some("03 EA"));
+        assert_eq!(value(&fields, "Use"), Some("Signature"));
+        assert_eq!(
+            value(&fields, "Valid until"),
+            Some(date(signature.not_after.date()).as_str())
+        );
+        let fingerprint = value(&fields, "SHA-256 fingerprint").unwrap();
+        assert_eq!(fingerprint.len(), 32 * 3 - 1);
+        assert!(
+            fingerprint
+                .split(' ')
+                .all(|pair| pair.len() == 2 && u8::from_str_radix(pair, 16).is_ok())
+        );
+        let copies: Vec<_> = fields.iter().filter_map(|field| field.copy).collect();
+        assert_eq!(
+            copies,
+            [
+                Copyable::CertificateSerial,
+                Copyable::CertificateFingerprint
+            ]
         );
     }
 

@@ -37,7 +37,8 @@ pub fn pin_dialog(
     if unknown {
         content.append(&warning());
     }
-    let entry = pin_entry();
+    let entry = pin_entry("PIN");
+    entry.set_placeholder_text(Some("PIN"));
     // Weak: the entry is a part of the dialog. A strong reference would keep
     // the dialog, the document and the name in memory for all time.
     entry.connect_changed(glib::clone!(
@@ -48,7 +49,10 @@ pub fn pin_dialog(
         }
     ));
     content.append(&entry);
-    content.append(&attempts_label(attempts));
+    content.append(&attempts_label(
+        attempts,
+        &gettext("Another program is logged in to the card. Steel ends that login when you sign."),
+    ));
     let show = gtk::Button::builder()
         .label(gettext("Show _Document"))
         .use_underline(true)
@@ -146,16 +150,15 @@ fn warning() -> gtk::Box {
 }
 
 /// Digits only. The text is in locked memory, does not show and cannot be
-/// copied.
-fn pin_entry() -> gtk::Entry {
+/// copied. A screen reader gets `name`.
+pub(crate) fn pin_entry(name: &str) -> gtk::Entry {
     let entry = gtk::Entry::builder()
         .buffer(&gtk::PasswordEntryBuffer::new())
         .visibility(false)
         .input_purpose(gtk::InputPurpose::Pin)
-        .placeholder_text("PIN")
         .activates_default(true)
         .build();
-    entry.update_property(&[gtk::accessible::Property::Label("PIN")]);
+    entry.update_property(&[gtk::accessible::Property::Label(name)]);
     // The text widget inside the entry takes the input.
     if let Some(text) = entry.delegate() {
         let length = entry.downgrade();
@@ -170,7 +173,8 @@ fn pin_entry() -> gtk::Entry {
     entry
 }
 
-fn attempts_label(attempts: Option<u8>) -> gtk::Label {
+/// `hidden` is the text for when another program is logged in to the card.
+pub(crate) fn attempts_label(attempts: Option<u8>, hidden: &str) -> gtk::Label {
     let (text, style) = match attempts {
         Some(attempts) => {
             let style = match attempts {
@@ -180,12 +184,7 @@ fn attempts_label(attempts: Option<u8>) -> gtk::Label {
             };
             (attempts_text(attempts), style)
         }
-        None => (
-            gettext(
-                "Another program is logged in to the card. Steel ends that login when you sign.",
-            ),
-            "warning",
-        ),
+        None => (hidden.to_owned(), "warning"),
     };
     gtk::Label::builder()
         .label(text)

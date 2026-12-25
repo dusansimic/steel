@@ -1,5 +1,6 @@
 //! One signature, from the request of the page to the answer. The window shows
-//! the dialogs and the worker does the card work.
+//! the dialogs and the worker does the card work. The PIN change uses the same
+//! [`Flow`], close rule and warning, and only one of the two runs at a time.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -24,17 +25,26 @@ pub(crate) struct Signing {
     current: RefCell<Option<Rc<Flow>>>,
     /// The message about the last signature.
     message: RefCell<Option<adw::AlertDialog>>,
-    /// The warning about a card that did not reset. While it is there, no page
-    /// can ask for a signature.
+    /// The warning about a card that did not reset. While it is there, nothing
+    /// signs and no PIN changes.
     not_reset: RefCell<Option<adw::AlertDialog>>,
+    /// A message is open that the user must read, so no signature covers it.
+    must_read: Cell<bool>,
     /// The user closed the window while the card worked with the PIN.
     close_after: Cell<bool>,
     unknown: RefCell<Option<adw::Toast>>,
 }
 
+impl Signing {
+    /// True from the request of the page to the end of the signature.
+    pub(crate) fn is_active(&self) -> bool {
+        self.current.borrow().is_some()
+    }
+}
+
 /// Why a signature ends before the PIN goes to the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stop {
+pub(crate) enum Stop {
     PageGone,
     CardRemoved,
     /// Another card is on the screen.
@@ -43,19 +53,21 @@ enum Stop {
 }
 
 #[derive(Debug, Default)]
-struct Flow {
-    stopped: Cell<Option<Stop>>,
+pub(crate) struct Flow {
+    pub(crate) stopped: Cell<Option<Stop>>,
     /// The dialog that waits for the user.
     dialog: RefCell<Option<adw::AlertDialog>>,
-    gate: PinGate,
+    pub(crate) gate: PinGate,
     /// The PIN is with the worker, so the card leaving the screen changes no
     /// dialog.
-    signing: Cell<bool>,
+    pub(crate) with_worker: Cell<bool>,
+    /// The card work is over, and only its message can still be there.
+    pub(crate) ended: Cell<bool>,
 }
 
 impl Flow {
-    /// Stops the signature, unless the PIN is on its way to the card already.
-    fn stop(&self, reason: Stop) {
+    /// Stops the PIN, unless it is on its way to the card already.
+    pub(crate) fn stop(&self, reason: Stop) {
         self.gate.stop();
         if self.stopped.get().is_none() {
             self.stopped.set(Some(reason));
@@ -67,7 +79,7 @@ impl Flow {
 
     /// The response of the user. "cancel" when the dialog closes in another
     /// way.
-    async fn ask(&self, dialog: &adw::AlertDialog, window: &Window) -> glib::GString {
+    pub(crate) async fn ask(&self, dialog: &adw::AlertDialog, window: &Window) -> glib::GString {
         let (sender, responses) = async_channel::bounded::<glib::GString>(1);
         let send = sender.clone();
         dialog.connect_response(None, move |_, response| {
@@ -88,24 +100,34 @@ impl Flow {
     }
 }
 
-/// How a signature ends for the user.
-enum Ending {
+/// How a signature or a PIN change ends for the user.
+pub(crate) enum Ending {
     Silent,
     Toast(String),
     Message(String, String),
     /// The card did not reset. The channel closes when the card leaves.
-    NotReset(String, async_channel::Receiver<()>),
+    NotReset {
+        body: String,
+        left: async_channel::Receiver<()>,
+        /// The heading and the body of a message that the user must still read
+        /// when the card is gone, because the warning closes then.
+        after: Option<(String, String)>,
+    },
 }
 
 /// The page asks for a signature. The bridge asks for one at a time.
 pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageReply>) {
-    let signing = window.signing();
-    // A card that did not reset gets no further work. The warning stays.
-    if let Some(warning) = &*signing.not_reset.borrow() {
+    // Only one dialog at a time. The page gets the answer at once.
+    if window.pin_change().is_active() || window.signing().must_read.get() {
         reply.send(Answer::Failed);
-        if warning.root().is_none() {
-            warning.present(Some(window));
-        }
+        window.add_toast(plain_toast(&gettext(
+            "Steel refused a signature during the PIN change. Start again on the web page.",
+        )));
+        return;
+    }
+    let signing = window.signing();
+    if warns_again(window) {
+        reply.send(Answer::Failed);
         window.present();
         return;
     }
@@ -123,6 +145,7 @@ pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageRe
     }
     let flow = Rc::new(Flow::default());
     signing.current.replace(Some(Rc::clone(&flow)));
+    window.update_pin_change();
     // The browser is in front, so the user must learn about the question.
     let application = window.application();
     if !window.is_active()
@@ -145,13 +168,27 @@ pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageRe
                 }
             }
             drop(current);
+            let close = closes_now(&window, &ending);
             finish(&window, ending);
-            // The card is free now. A warning about it keeps the window open.
-            if signing.close_after.take() && signing.not_reset.borrow().is_none() {
+            window.update_pin_change();
+            if close {
                 window.close();
             }
         }
     ));
+}
+
+/// True while a card did not reset. Nothing signs and no PIN changes then, and
+/// the warning shows again if the user could close it.
+pub(crate) fn warns_again(window: &Window) -> bool {
+    let warning = window.signing().not_reset.borrow().clone();
+    let Some(warning) = warning else {
+        return false;
+    };
+    if warning.root().is_none() {
+        warning.present(Some(window));
+    }
+    true
 }
 
 /// The window wants to close. False keeps it open: the card has the PIN, and
@@ -159,13 +196,20 @@ pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageRe
 pub(crate) fn may_close(window: &Window) -> bool {
     let signing = window.signing();
     let flow = signing.current.borrow().clone();
-    let Some(flow) = flow else {
+    let flow = flow.or_else(|| window.pin_change().flow());
+    let Some(flow) = flow.filter(|flow| !flow.ended.get()) else {
         return true;
     };
     flow.stop(Stop::WindowClosed);
     let sent = flow.gate.is_sent();
     signing.close_after.set(sent);
     !sent
+}
+
+/// Call it when the card work ends. True when the window waited for it and
+/// `ending` has nothing that the user must read there.
+pub(crate) fn closes_now(window: &Window, ending: &Ending) -> bool {
+    window.signing().close_after.take() && matches!(ending, Ending::Silent | Ending::Toast(_))
 }
 
 /// The page stopped to wait.
@@ -229,19 +273,7 @@ async fn run(
             return failure(&error);
         }
     };
-    let watched = Rc::clone(flow);
-    glib::spawn_future_local(async move {
-        while let Ok(event) = card.recv().await {
-            if let CardEvent::Left(error) = event
-                && !watched.signing.get()
-            {
-                watched.stop(match error {
-                    Error::AnotherCard => Stop::CardChanged,
-                    _ => Stop::CardRemoved,
-                });
-            }
-        }
-    });
+    watch_card(flow, card);
 
     let mut last = LastAttempt::Refuse;
     if attempts == Some(1) {
@@ -280,6 +312,24 @@ async fn run(
     give_to_card(window, flow, request, insertion, pin, last, reply).await
 }
 
+/// Stops `flow` when its card leaves the screen before the PIN is with the
+/// worker.
+pub(crate) fn watch_card(flow: &Rc<Flow>, events: async_channel::Receiver<CardEvent>) {
+    let flow = Rc::clone(flow);
+    glib::spawn_future_local(async move {
+        while let Ok(event) = events.recv().await {
+            if let CardEvent::Left(error) = event
+                && !flow.with_worker.get()
+            {
+                flow.stop(match error {
+                    Error::AnotherCard => Stop::CardChanged,
+                    _ => Stop::CardRemoved,
+                });
+            }
+        }
+    });
+}
+
 /// Gives the PIN to the worker and waits until the card work is done.
 async fn give_to_card(
     window: &Window,
@@ -292,7 +342,7 @@ async fn give_to_card(
 ) -> Ending {
     let (done, outcome) = async_channel::bounded(1);
     let (unreset, left) = async_channel::bounded(1);
-    flow.signing.set(true);
+    flow.with_worker.set(true);
     window.ask_worker(Message::Sign(Request::Sign(Box::new(SignJob {
         insertion,
         certificate: request.certificate,
@@ -325,7 +375,11 @@ async fn give_to_card(
         Ok(Outcome {
             result: Err(Error::ResetFailed(cause)),
             ..
-        }) => Ending::NotReset(not_reset(cause.as_deref()), left),
+        }) => Ending::NotReset {
+            body: not_reset(cause.as_deref()),
+            left,
+            after: None,
+        },
         Ok(Outcome {
             result: Err(error), ..
         }) => failure(&error),
@@ -359,7 +413,7 @@ fn signed(purpose: &Purpose) -> String {
     }
 }
 
-fn locked() -> Ending {
+pub(crate) fn locked() -> Ending {
     Ending::Message(
         gettext("The Card Is Locked"),
         gettext("There are no PIN attempts left. Only the police (MUP) can unlock the card."),
@@ -436,17 +490,22 @@ fn not_reset(cause: Option<&Error>) -> String {
         }
         Some(_) => gettext("Nothing was signed."),
     };
+    still_logged_in(&what)
+}
+
+/// `what` happened, and what a card that did not reset means.
+pub(crate) fn still_logged_in(what: &str) -> String {
     let advice = gettext(
         "The card did not reset. Until you remove it, other programs might sign without your PIN.",
     );
     format!("{what} {advice}")
 }
 
-fn plain_toast(title: &str) -> adw::Toast {
+pub(crate) fn plain_toast(title: &str) -> adw::Toast {
     adw::Toast::builder().title(title).use_markup(false).build()
 }
 
-fn finish(window: &Window, ending: Ending) {
+pub(crate) fn finish(window: &Window, ending: Ending) {
     match ending {
         Ending::Silent => {}
         Ending::Toast(text) => window.add_toast(plain_toast(&text)),
@@ -455,7 +514,7 @@ fn finish(window: &Window, ending: Ending) {
             window.signing().message.replace(Some(message.clone()));
             message.present(Some(window));
         }
-        Ending::NotReset(body, left) => {
+        Ending::NotReset { body, left, after } => {
             let warning = pin_dialog::warning_until_removed(&gettext("Remove the Card Now"), &body);
             window.signing().not_reset.replace(Some(warning.clone()));
             warning.present(Some(window));
@@ -471,6 +530,12 @@ fn finish(window: &Window, ending: Ending) {
                     }
                     warning.force_close();
                     window.signing().not_reset.take();
+                    if let Some((heading, body)) = after {
+                        let message = pin_dialog::message(&heading, &body);
+                        window.signing().must_read.set(true);
+                        Flow::default().ask(&message, &window).await;
+                        window.signing().must_read.set(false);
+                    }
                 }
             ));
         }

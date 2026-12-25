@@ -6,7 +6,9 @@ shopt -s nullglob globstar
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 # The demo feature and the interface tests, which `cargo test` does not build.
-cargo clippy -p steel --features demo --all-targets --test gui --locked -- -D warnings
+cargo clippy -p steel --features demo --all-targets --locked -- -D warnings
+# `--all-targets` leaves out a test with `test = false`, so this one is named.
+cargo clippy -p steel --features demo --test gui --locked -- -D warnings
 # A release has no demo mode and no virtual card.
 dependencies=$(cargo tree --locked -p steel -e normal)
 if [[ $dependencies == *steel-virtual-card* ]]; then

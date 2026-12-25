@@ -30,6 +30,11 @@ pub enum Error {
     /// another program is active.
     #[error("another program is logged in to the card")]
     AlreadyVerified,
+    /// The command that changes the PIN went to the card, but no clear answer
+    /// came back. The card has the old PIN or the new one. The value is the
+    /// cause.
+    #[error("it is not known if the PIN changed")]
+    ChangeUnknown(#[source] Box<Error>),
     /// The card did not reset at the end of an operation, so it can still accept
     /// a signature without the PIN. `None` means that the operation itself was
     /// successful, for example the PIN is changed. Else the value is the error
