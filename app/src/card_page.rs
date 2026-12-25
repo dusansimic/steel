@@ -32,6 +32,8 @@ mod imp {
         #[template_child]
         pub close_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub reader_scroll: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
         pub reader_art: TemplateChild<ReaderArt>,
         #[template_child]
         pub reader_title: TemplateChild<gtk::Label>,
@@ -89,7 +91,21 @@ mod imp {
         }
     }
 
-    impl ObjectImpl for CardPage {}
+    impl ObjectImpl for CardPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            // libadwaita does not tell screen readers about a banner.
+            self.banner.connect_revealed_notify(|banner| {
+                if banner.is_revealed() {
+                    crate::announce(
+                        banner,
+                        &banner.title(),
+                        gtk::AccessibleAnnouncementPriority::Medium,
+                    );
+                }
+            });
+        }
+    }
     impl WidgetImpl for CardPage {}
     impl BinImpl for CardPage {}
 }
@@ -207,6 +223,10 @@ impl CardPage {
         imp.reader_description.set_label(description);
         imp.reader_name.set_label(reader.unwrap_or_default());
         imp.reader_name.set_visible(reader.is_some());
+        // In a low window, the keyboard scrolls the page, so the area needs a
+        // name for screen readers.
+        imp.reader_scroll
+            .update_property(&[gtk::accessible::Property::Label(title)]);
         title.to_owned()
     }
 

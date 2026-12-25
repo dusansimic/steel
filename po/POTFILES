@@ -1,3 +1,4 @@
+app/src/about.rs
 app/src/application.rs
 app/src/browser.rs
 app/src/card_page.rs

@@ -44,5 +44,6 @@ them in the original repository, with the patches applied.
 4. Write the hash that `zig fetch` prints for each `zig-packages/HASH/` into
    `zig-packages.hashes`.
 5. Check that each patch is still necessary and applies.
-6. Change the tables above and `THIRD_PARTY.md`.
+6. Change the tables above and `THIRD_PARTY.md`. Run `mise run licences`, and change
+   the legal sections of About Steel (`app/src/about.rs`) if necessary.
 7. Run `mise run module` and `mise run test:stack`.

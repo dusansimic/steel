@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Steel
-Comment=Read a Serbian ID card
+Comment=Use your Serbian ID card
 Type=Application
 Exec=steel
 Icon=me.dusansimic.Steel

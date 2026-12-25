@@ -11,12 +11,11 @@ use gtk::{gio, glib};
 use steel_bridge::Config;
 
 use crate::worker::{self, Worker};
-use crate::{BrowserSupport, Window};
+use crate::{BrowserSupport, Window, about};
 
 pub const APP_ID: &str = "me.dusansimic.Steel";
 
 const TEXT_DOMAIN: &str = "steel";
-const WEBSITE: &str = "https://github.com/dusansimic/steel";
 
 /// Loads the translations and the resources. Call it before the first widget.
 /// GTK sets the locale of the user when it starts.
@@ -100,7 +99,7 @@ fn add_actions(application: &adw::Application) {
         .build();
     let about = gio::ActionEntry::builder("about")
         .activate(|application: &adw::Application, _, _| {
-            about_dialog().present(application.active_window().as_ref());
+            about::about_dialog().present(application.active_window().as_ref());
         })
         .build();
     // The default action of the notification about a signature.
@@ -119,23 +118,6 @@ fn add_actions(application: &adw::Application) {
     ] {
         application.set_accels_for_action(action, &[accelerator]);
     }
-}
-
-fn about_dialog() -> adw::AboutDialog {
-    adw::AboutDialog::builder()
-        .application_name("Steel")
-        .application_icon(APP_ID)
-        .version(env!("CARGO_PKG_VERSION"))
-        .developer_name("Dušan Simić")
-        .developers(["Dušan Simić"])
-        // The names of the translators of the current language.
-        .translator_credits(gettext("translator-credits"))
-        .copyright("© 2026 Dušan Simić")
-        // BSD 2-Clause.
-        .license_type(gtk::License::Bsd)
-        .website(WEBSITE)
-        .issue_url(format!("{WEBSITE}/issues"))
-        .build()
 }
 
 /// Starts the application with the arguments of the process.

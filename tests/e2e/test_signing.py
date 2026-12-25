@@ -229,7 +229,7 @@ def another_program(port):
             listener.close()
 
 
-def test_e8_port_in_use(steel, virtual_card, portal, output):
+def test_e8_port_in_use(steel, virtual_card, portal, announced, output):
     with another_program(17165):
         app, card = start(steel, virtual_card)
         app.window.press("alt+2")
@@ -237,6 +237,7 @@ def test_e8_port_in_use(steel, virtual_card, portal, output):
             "Another program uses the ePorezi connection. Close SmartBox and try again."
         )
         app.window.wait_for("Port Busy")
+        announced("Port Busy")
         app.screenshot("port-busy")
         page = portal()
 

@@ -26,6 +26,7 @@ mise run ci
 | `mise run test:gui` | Interface tests in a virtual X server, screenshots in `test-output/screenshots/`, sample PDF files in `test-output/pdf/` |
 | `mise run test:e2e` | The real program with `pcscd` and a virtual card, in `test-output/e2e/`     |
 | `mise run module`   | Builds the PKCS#11 module for x86_64 and aarch64                            |
+| `mise run licences` | Writes the licence notices into `data/licences.txt`                         |
 | `mise run test:stack` | Tests the module with `pcscd`, p11-kit and NSS                            |
 | `mise run ci`       | All checks above, the same as GitHub                                        |
 | `mise run shell`    | A shell in the container                                                    |
@@ -107,6 +108,43 @@ meson compile -C _build steel-pot steel-update-po
 
 Then translate the new texts. `mise run lint` fails when a text has no
 translation, or when a file with text is not in `po/POTFILES`.
+
+`po/sr@latin.po` has the exact transliteration of `po/sr.po`. `lint` compares it
+with the result of the `recode-sr-latin` filter of gettext. To write the Latin
+file from the Cyrillic file:
+
+```sh
+LC_ALL=C.UTF-8 msgfilter --keep-header -i po/sr.po recode-sr-latin |
+    sed -e 's/^# Serbian translation/# Serbian (Latin) translation/' \
+        -e 's/^"Language: sr\\n"$/"Language: sr@latin\\n"/' >po/sr@latin.po
+```
+
+The filter keeps Latin words, so a name such as `Steel` or `ePorezi` does not
+change.
+
+## Licence notices
+
+The licences of the Rust crates and of the Zig packages demand their notices
+with each binary. `mise run licences` (`build-aux/licences.py`) collects them
+from the sources of the crates of the release program, without network. It
+writes `data/licences.txt`, which Meson installs and About Steel shows.
+
+Run it after each change of `Cargo.lock`, of the Rust version or of `vendor/`.
+`mise run lint` fails when you forget it. A crate without a licence file gets
+the standard MIT text, and the script stops if such a crate has another licence.
+
+The script does not read the About dialog. When a project comes or goes, change
+`THIRD_PARTY.md` and the legal sections in `app/src/about.rs`.
+
+## Accessibility
+
+`tests/e2e/test_accessibility.py` goes through the views and dialogs with the
+keyboard. It checks that each control has a name in AT-SPI, that the focus
+starts in the dialog, and that Escape closes it. Add a new view or dialog there.
+
+- GTK gives the items of a menu no name. `menu_names.rs` corrects this.
+- GTK drops an announcement of a widget that is not on the screen. Use
+  `crate::announce`, which sends it from the window.
 
 ## Installation with Meson
 
@@ -241,7 +279,8 @@ from the Flatpak and checks it with p11-kit of the test system.
 ## Releases
 
 1. Set the version in `Cargo.toml`, `meson.build` and the metainfo (a new first
-   `<release>`). Run `mise run flatpak:sources` and `mise run release:check`.
+   `<release>`). Run `mise run flatpak:sources`, `mise run licences` and
+   `mise run release:check`.
 2. Merge, then push the tag `vVERSION`. `release.yml` runs CI for x86_64 and
    aarch64 and makes a draft release.
 3. Do [release-check.md](release-check.md), then publish the draft.

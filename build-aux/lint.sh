@@ -23,6 +23,7 @@ zizmor --offline .github
 ruff format --no-cache --check tests build-aux
 ruff check --no-cache tests build-aux
 build-aux/flatpak/cargo-sources.py --check
+build-aux/licences.py --check
 
 blueprints=(app/**/*.blp data/**/*.blp)
 if ((${#blueprints[@]})); then
@@ -56,6 +57,17 @@ for file in po/*.po; do
     msgcmp "$file" "$template"
 done
 rm "$template"
+
+# Serbian Latin is Serbian Cyrillic, letter for letter. After a change of
+# sr.po, `msgfilter recode-sr-latin` gives the text for sr@latin.po.
+entries() {
+    msgattrib --no-location --sort-output --no-wrap "$@" | sed '1,/^$/d; /^#/d'
+}
+if ! diff <(LC_ALL=C.UTF-8 msgfilter --keep-header -i po/sr.po recode-sr-latin | entries) \
+    <(entries po/sr@latin.po); then
+    echo "lint: sr@latin.po is not the Latin form of sr.po" >&2
+    exit 1
+fi
 
 # The version of the crates is the version of the installation.
 build-aux/check-version.sh

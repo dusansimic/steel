@@ -5,11 +5,19 @@
   <project_license>BSD-2-Clause</project_license>
 
   <name>Steel</name>
-  <summary>Read a Serbian ID card</summary>
+  <summary>Use your Serbian ID card</summary>
   <description>
-    <p>Steel shows the data of a Serbian identity card, an identity card for foreigners or a residence permit, with the photo.</p>
-    <p>It also shows until when the certificates of the card are valid. Insert the card into a smart card reader and the data appears. Steel keeps no copy of the data and makes no connection to the internet.</p>
-    <p>Steel is not an official application of the government of Serbia.</p>
+    <p>Steel is an application for Serbian identity cards, identity cards for foreigners and residence permits. Put the card into a smart card reader.</p>
+    <p>With Steel you can:</p>
+    <ul>
+      <li>See the data on the card, with the photo, and copy single values</li>
+      <li>Save the data as a PDF file or print it</li>
+      <li>Sign in to ePorezi and sign tax forms, without the SmartBox application</li>
+      <li>Set up Firefox and Chromium to sign in to eUprava with the card</li>
+      <li>See how long the certificates of the card are valid, and change the PIN</li>
+    </ul>
+    <p>Steel keeps no copy of the data and makes no connection to the internet.</p>
+    <p>Steel is not an official application. It is not connected with the government of Serbia.</p>
   </description>
 
   <developer id="me.dusansimic">
@@ -20,6 +28,17 @@
   <url type="homepage">https://github.com/dusansimic/steel</url>
   <url type="bugtracker">https://github.com/dusansimic/steel/issues</url>
   <url type="vcs-browser">https://github.com/dusansimic/steel</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>The data of a card, here of a fictional person</caption>
+      <image>https://raw.githubusercontent.com/dusansimic/steel/main/data/screenshots/card.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Sign in with the card</caption>
+      <image>https://raw.githubusercontent.com/dusansimic/steel/main/data/screenshots/sign-in.png</image>
+    </screenshot>
+  </screenshots>
 
   <content_rating type="oars-1.1"/>
 
@@ -40,7 +59,7 @@
   <releases>
     <release version="0.1.0" date="2026-12-25">
       <description translate="no">
-        <p>The first version shows the data and the certificates of the card.</p>
+        <p>The first version. It shows, saves and prints the data of the card, signs for ePorezi, sets up the browser for eUprava and changes the PIN.</p>
       </description>
     </release>
   </releases>

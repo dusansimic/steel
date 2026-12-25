@@ -29,6 +29,16 @@ flatpak remote-add --system --if-not-exists flathub \
 flatpak install --system --or-update --noninteractive flathub org.gnome.Platform//51
 flatpak install --user --noninteractive --bundle "$bundle"
 
+# The notices of all software in the bundle.
+licences=$FLATPAK_USER_DIR/app/me.dusansimic.Steel/current/active/files/share/licenses/me.dusansimic.Steel
+for file in LICENSE THIRD_PARTY.md licences.txt pcsc-lite/COPYING; do
+    if [[ ! -s $licences/$file ]]; then
+        echo "smoke-test.sh: the bundle has no $file." >&2
+        find "$licences" >&2
+        exit 1
+    fi
+done
+
 export STEEL_E2E_OUTPUT=$PWD/test-output/flatpak
 export STEEL_VCARD_BIN=$CARGO_TARGET_DIR/debug/steel-vcard
 rm -rf "$STEEL_E2E_OUTPUT"

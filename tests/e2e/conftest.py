@@ -235,3 +235,31 @@ def portal(request, output, tmp_path):
             portal.page.context.tracing.stop(path=trace)
         for browser in browsers:
             browser.close()
+
+
+@pytest.fixture
+def announced(output):
+    """A function that waits until a screen reader got a text with a part."""
+    log = output / "announcements.log"
+    with log.open("wb") as file:
+        process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name("announcements.py"))],
+            stdout=file,
+        )
+
+    def texts():
+        # The last line can still grow.
+        return [json.loads(line) for line in log.read_text().split("\n")[:-1]]
+
+    wait_until("the listener listens", texts)
+
+    def has(part):
+        return any(part in text for text in texts())
+
+    def wait_for(part):
+        wait_until(f"a screen reader gets {part!r}", lambda: has(part))
+
+    wait_for.has = has
+
+    yield wait_for
+    stop(process)
