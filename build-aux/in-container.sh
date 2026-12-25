@@ -2,11 +2,18 @@
 # Runs a command in the development container. Inside the container it runs the
 # command directly.
 #
-#   in-container.sh --setup       get or build the image
-#   in-container.sh COMMAND...    run COMMAND in the repository
+#   in-container.sh --setup             get or build the image
+#   in-container.sh COMMAND...          run COMMAND in the repository
+#   in-container.sh --display COMMAND...  also give it the display of the user
 #
 # STEEL_ENGINE selects podman or docker. The default is podman, if it exists.
 set -euo pipefail
+
+display=
+if [[ ${1:-} == --display ]]; then
+    display=1
+    shift
+fi
 
 if [[ ${STEEL_IN_CONTAINER:-} == 1 ]]; then
     [[ $1 == --setup ]] && exit 0
@@ -79,5 +86,35 @@ fi
 for name in CARGO_BUILD_JOBS NEXTEST_TEST_THREADS; do
     if [[ -n ${!name:-} ]]; then run+=(--env "$name"); fi
 done
+
+if [[ $display ]]; then
+    run+=(--env XDG_RUNTIME_DIR=/tmp)
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        socket=$WAYLAND_DISPLAY
+        [[ $socket == /* ]] || socket=$XDG_RUNTIME_DIR/$socket
+        run+=(--volume "$socket:/tmp/wayland-0" --env WAYLAND_DISPLAY=wayland-0)
+    elif [[ -n ${DISPLAY:-} ]]; then
+        run+=(--volume /tmp/.X11-unix:/tmp/.X11-unix --env DISPLAY)
+        if [[ -n ${XAUTHORITY:-} ]]; then
+            run+=(--volume "$XAUTHORITY:/tmp/xauthority:ro" --env XAUTHORITY=/tmp/xauthority)
+        fi
+    else
+        echo "in-container.sh: there is no Wayland or X11 display" >&2
+        exit 1
+    fi
+    # The session bus gives the light or dark style and the accent colour.
+    if [[ -S ${XDG_RUNTIME_DIR:-}/bus ]]; then
+        run+=(--volume "$XDG_RUNTIME_DIR/bus:/tmp/bus"
+            --env DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus)
+    fi
+    # The session bus gives this path to screen readers, so keep it.
+    if [[ -d ${XDG_RUNTIME_DIR:-}/at-spi ]]; then
+        run+=(--volume "$XDG_RUNTIME_DIR/at-spi:$XDG_RUNTIME_DIR/at-spi")
+    fi
+    if [[ -e /dev/dri ]]; then run+=(--device /dev/dri); fi
+    # The session bus accepts only the user ID of the user. Docker has it from
+    # `--user` above.
+    if [[ $("$engine" --version) == podman* ]]; then run+=(--userns=keep-id); fi
+fi
 
 exec "$engine" "${run[@]}" "$image" mise exec -- "$@"

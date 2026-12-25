@@ -5,11 +5,21 @@ shopt -s nullglob globstar
 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+# The demo feature and the interface tests, which `cargo test` does not build.
+cargo clippy -p steel --features demo --all-targets --test gui --locked -- -D warnings
+# A release has no demo mode and no virtual card.
+dependencies=$(cargo tree --locked -p steel -e normal)
+if [[ $dependencies == *steel-virtual-card* ]]; then
+    echo "lint: the release build of steel contains the virtual card" >&2
+    exit 1
+fi
 cargo deny check
 shellcheck build-aux/*.sh
 # Without a .git directory, actionlint does not find its configuration.
 actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
 zizmor --offline .github
+ruff format --no-cache --check tests
+ruff check --no-cache tests
 
 blueprints=(app/**/*.blp data/**/*.blp)
 if ((${#blueprints[@]})); then
@@ -28,6 +38,23 @@ for file in data/*.desktop data/*.desktop.in; do
     rm "$copy"
 done
 
+# Each file with text for the user is in POTFILES.
+diff <(grep -rlE '\bn?gettext\(|_\("' app/src app/ui | sort) <(grep '^app/' po/POTFILES | sort)
+
+# Each text has a translation in each language.
+template=$(mktemp)
+if ! messages=$(xgettext --from-code=UTF-8 --keyword=_ --keyword=gettext --keyword=ngettext:1,2 \
+    --files-from=po/POTFILES --output="$template" 2>&1); then
+    echo "$messages" >&2
+    exit 1
+fi
 for file in po/*.po; do
     msgfmt --check --output-file=/dev/null "$file"
+    msgcmp "$file" "$template"
 done
+rm "$template"
+
+# The version of the crates is the version of the installation.
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+grep -qF "version: '$version'" meson.build
+grep -qF "<release version=\"$version\"" data/me.dusansimic.Steel.metainfo.xml.in

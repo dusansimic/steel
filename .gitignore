@@ -8,3 +8,4 @@ mise.local.toml
 .claude/
 node_modules/
 __pycache__/
+/po/*.pot

@@ -26,11 +26,15 @@ RUN dnf -y upgrade \
         # The app
         appstream blueprint-compiler desktop-file-utils gettext gtk4-devel \
         libadwaita-devel libxml2-devel meson ninja-build openssl pcsc-lite-devel \
+        # `mise run dev` draws with OpenGL ES when the GPU asks for it
+        libglvnd-gles \
         # Tests with the virtual card and a browser
         firefox nss-tools opensc p11-kit pcsc-lite xmlsec1 xmlsec1-openssl \
         # Interface tests
         adwaita-sans-fonts at-spi2-core dbus-daemon dejavu-sans-fonts \
-        poppler-utils python3-gobject xauth xdotool xorg-x11-server-Xvfb \
+        glibc-langpack-en glibc-langpack-sr \
+        poppler-utils python3-gobject python3-pytest ruff \
+        xauth xdotool xorg-x11-server-Xvfb \
     && dnf clean all
 
 COPY --from=vpcd /out/ /

@@ -1,0 +1,14 @@
+/* Only what libadwaita does not have. */
+
+.card-photo {
+  border-radius: 8px;
+}
+
+/* The card is dark in both styles. */
+card-picture spinner {
+  color: white;
+}
+
+row.command .subtitle {
+  font-family: monospace;
+}

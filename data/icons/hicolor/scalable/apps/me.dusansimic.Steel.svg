@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="face" x1="8" y1="26" x2="120" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3584e4"/>
+      <stop offset="1" stop-color="#7d4f9e"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="22" y1="44" x2="52" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f9e08e"/>
+      <stop offset="1" stop-color="#e0a62e"/>
+    </linearGradient>
+  </defs>
+  <!-- The thickness of the card. -->
+  <rect x="8" y="30" width="112" height="76" rx="11" fill="#32295c"/>
+  <rect x="8" y="24" width="112" height="76" rx="11" fill="url(#face)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5">
+    <path d="M8 82 C40 96 70 50 120 62"/>
+    <path d="M8 90 C42 102 72 60 120 72"/>
+    <path d="M12 96 C46 106 76 70 120 82"/>
+  </g>
+  <rect x="21" y="42" width="34" height="27" rx="5" fill="url(#chip)"/>
+  <g fill="none" stroke="#8a5d0c" stroke-width="1.6">
+    <path d="M21 51 H32 M21 60 H32 M44 51 H55 M44 60 H55 M38 42 V47 M38 64 V69"/>
+    <rect x="32" y="47" width="12" height="17" rx="3"/>
+  </g>
+  <g fill="#ffffff">
+    <rect x="68" y="47" width="39" height="6" rx="3" fill-opacity="0.95"/>
+    <rect x="68" y="59" width="27" height="6" rx="3" fill-opacity="0.6"/>
+    <rect x="21" y="82" width="56" height="6" rx="3" fill-opacity="0.6"/>
+  </g>
+</svg>

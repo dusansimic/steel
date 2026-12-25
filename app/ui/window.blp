@@ -1,0 +1,69 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $SteelWindow: Adw.ApplicationWindow {
+  title: "Steel";
+  width-request: 360;
+  height-request: 294;
+  default-width: 480;
+  default-height: 720;
+
+  Adw.Breakpoint {
+    condition ("max-width: 550sp")
+
+    setters {
+      header_bar.title-widget: null;
+      switcher_bar.reveal: true;
+    }
+  }
+
+  content: Adw.ToastOverlay toasts {
+    Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar header_bar {
+        title-widget: Adw.ViewSwitcher {
+          stack: views;
+          policy: wide;
+        };
+
+        [start]
+        MenuButton menu_button {
+          primary: true;
+          icon-name: "open-menu-symbolic";
+          tooltip-text: _("Main Menu");
+          menu-model: primary_menu;
+        }
+      }
+
+      content: Adw.ViewStack views {
+        Adw.ViewStackPage {
+          name: "card";
+          title: _("Card");
+          icon-name: "me.dusansimic.Steel-symbolic";
+
+          child: $SteelCardPage card_page {};
+        }
+
+        Adw.ViewStackPage {
+          name: "sign-in";
+          title: _("Sign In");
+          icon-name: "dialog-password-symbolic";
+
+          child: $SteelSignInPage sign_in_page {};
+        }
+      };
+
+      [bottom]
+      Adw.ViewSwitcherBar switcher_bar {
+        stack: views;
+      }
+    }
+  };
+}
+
+menu primary_menu {
+  section {
+    item (_("_Keyboard Shortcuts"), "app.shortcuts")
+    item (_("_About Steel"), "app.about")
+  }
+}

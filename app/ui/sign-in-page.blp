@@ -1,0 +1,36 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $SteelSignInPage: Adw.Bin {
+  Stack states {
+    transition-type: crossfade;
+    vhomogeneous: false;
+    hhomogeneous: false;
+
+    StackPage {
+      name: "empty";
+
+      child: Adw.StatusPage empty_page {
+        icon-name: "application-certificate-symbolic";
+      };
+    }
+
+    StackPage {
+      name: "certificates";
+
+      child: Adw.PreferencesPage {
+        Adw.PreferencesGroup certificates_group {
+          title: _("Certificates");
+
+          ListBox certificates {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+        }
+      };
+    }
+  }
+}
