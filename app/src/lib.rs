@@ -32,6 +32,9 @@ pub mod worker;
 
 pub use application::{APP_ID, application, init, run};
 pub use bridge::{BridgeStatus, PageReply};
+/// For the interface tests, which check that a closed dialog leaves the memory.
+#[doc(hidden)]
+pub use pin_dialog::pin_dialog;
 pub use sheet::Sheet;
 pub use state::{CardData, Certificates, Failure, Photo, State};
 pub use window::Window;

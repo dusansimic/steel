@@ -3,7 +3,9 @@
 //! the window.
 
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::Duration;
 
 use steel_bridge::{Answer, Backend, Config, Failed, Reply, Server, SignRequest};
 
@@ -44,17 +46,50 @@ pub enum BridgeStatus {
     Unavailable,
 }
 
+/// How often a connection that waits for the worker looks if the bridge stops.
+const TICK: Duration = Duration::from_millis(50);
+
+/// The server, while it runs.
+#[derive(Debug)]
+pub(crate) struct Bridge {
+    server: Server,
+    stopping: Arc<AtomicBool>,
+}
+
+impl Bridge {
+    pub(crate) fn port(&self) -> u16 {
+        self.server.port()
+    }
+}
+
+/// The drop of the server waits for the threads of the connections, on the
+/// thread of the interface. So they must stop to wait for the worker first: it
+/// can be blocked by another program that has the card.
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        // The server is a field, so it is dropped after this.
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+}
+
 struct Cards {
     worker: Worker,
     page: async_channel::Sender<PageEvent>,
+    stopping: Arc<AtomicBool>,
 }
 
 impl Cards {
-    /// Waits for the answer of the worker.
+    /// Waits for the answer of the worker, as long as the bridge runs.
     fn ask<T>(&self, request: impl FnOnce(Sender<T>) -> Request) -> Result<T, Failed> {
         let (answer, answered) = mpsc::channel();
         self.worker.send(Message::Sign(request(answer)));
-        answered.recv().map_err(|_| Failed)
+        loop {
+            match answered.recv_timeout(TICK) {
+                Ok(answer) => return Ok(answer),
+                Err(RecvTimeoutError::Timeout) if !self.stopping.load(Ordering::SeqCst) => {}
+                Err(_) => return Err(Failed),
+            }
+        }
     }
 
     fn tell(&self, event: PageEvent) {
@@ -93,12 +128,18 @@ pub(crate) fn start(
     config: &Config,
     worker: Worker,
 ) -> (
-    Option<Server>,
+    Option<Bridge>,
     BridgeStatus,
     async_channel::Receiver<PageEvent>,
 ) {
     let (page, events) = async_channel::unbounded();
-    let server = Server::start(config, Arc::new(Cards { worker, page }));
+    let stopping = Arc::new(AtomicBool::new(false));
+    let cards = Cards {
+        worker,
+        page,
+        stopping: Arc::clone(&stopping),
+    };
+    let server = Server::start(config, Arc::new(cards));
     let status = match &server {
         Ok(server) if server.is_preferred_port() => BridgeStatus::Ready,
         Ok(_) => BridgeStatus::OtherPort,
@@ -107,5 +148,6 @@ pub(crate) fn start(
             BridgeStatus::Unavailable
         }
     };
-    (server.ok(), status, events)
+    let bridge = server.ok().map(|server| Bridge { server, stopping });
+    (bridge, status, events)
 }

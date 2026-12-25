@@ -66,6 +66,9 @@ struct Board {
     updates: async_channel::Sender<Update>,
     /// The PIN dialog that waits, and the card that it is about.
     watch: Option<(Insertion, async_channel::Sender<CardEvent>)>,
+    /// The readers with a card that did not reset. The sender is dropped when
+    /// the card leaves, and that ends the warning.
+    unreset: Vec<(String, async_channel::Sender<()>)>,
 }
 
 impl Board {
@@ -95,22 +98,51 @@ impl Board {
         self.check_watch();
     }
 
-    fn check_watch(&mut self) {
-        let current = self.current();
-        if let Some((_, events)) = self.watch.take_if(|(watched, _)| *watched != current) {
-            let _ = events.try_send(CardEvent::Removed);
+    /// Ok while the card of `insertion` is on the screen.
+    fn check(&self, insertion: Insertion) -> Result<(), Error> {
+        if insertion == self.current() {
+            Ok(())
+        } else if self.cards.iter().any(|card| card.1 == insertion) {
+            Err(Error::AnotherCard)
+        } else {
+            Err(Error::CardRemoved)
         }
+    }
+
+    fn check_watch(&mut self) {
+        if let Some((watched, events)) = self.watch.take() {
+            match self.check(watched) {
+                Ok(()) => self.watch = Some((watched, events)),
+                Err(error) => {
+                    let _ = events.try_send(CardEvent::Left(error));
+                }
+            }
+        }
+    }
+
+    fn hold(&mut self, reader: &str, unreset: async_channel::Sender<()>) {
+        if self.cards.iter().any(|(name, _)| name == reader) {
+            self.unreset.push((reader.to_owned(), unreset));
+        }
+    }
+
+    /// The card of `reader` left it, or of all readers with `None`.
+    fn left(&mut self, reader: Option<&str>) {
+        self.unreset
+            .retain(|(name, _)| reader.is_some_and(|reader| name != reader));
     }
 
     /// Returns the card work to do now, if there is some.
     fn apply(&mut self, message: Message) -> Option<Job> {
         let job = match message {
             Message::Reader(ReaderEvent::ServiceUnavailable) => {
+                self.left(None);
                 self.cards.clear();
                 self.show(State::ServiceUnavailable);
                 None
             }
             Message::Reader(ReaderEvent::NoReader) => {
+                self.left(None);
                 self.cards.clear();
                 self.show(State::NoReader);
                 None
@@ -118,10 +150,12 @@ impl Board {
             Message::Reader(
                 ReaderEvent::NoCard { reader } | ReaderEvent::CardRemoved { reader },
             ) => {
+                self.left(Some(&reader));
                 self.remove(reader);
                 None
             }
             Message::Reader(ReaderEvent::CardInserted { reader }) => {
+                self.left(Some(&reader));
                 self.cards.retain(|(name, _)| *name != reader);
                 self.insertions += 1;
                 self.cards.push((reader, Insertion(self.insertions)));
@@ -130,17 +164,18 @@ impl Board {
             Message::Retry(insertion) if insertion == self.current() => self.read_shown(),
             Message::Retry(_) => None,
             // The PIN of a card that left is dropped here.
-            Message::Sign(signer::Request::Sign(sign)) if sign.insertion != self.current() => {
-                sign.refuse(Error::CardRemoved);
-                None
-            }
-            Message::Sign(request) => {
+            Message::Sign(signer::Request::Sign(sign)) => {
                 // The user has decided, so nothing waits for the card now.
-                if matches!(request, signer::Request::Sign(_)) {
-                    self.watch = None;
+                self.watch = None;
+                match self.check(sign.insertion) {
+                    Ok(()) => Some(Job::Sign(signer::Request::Sign(sign))),
+                    Err(error) => {
+                        sign.refuse(error);
+                        None
+                    }
                 }
-                Some(Job::Sign(request))
             }
+            Message::Sign(request) => Some(Job::Sign(request)),
         };
         self.check_watch();
         job
@@ -179,9 +214,16 @@ pub trait Screen {
     /// The insertion of the card on the screen.
     fn current(&self) -> Insertion;
 
-    /// Sends [`CardEvent::Removed`] when the card of `insertion` leaves the
+    /// Ok while the card of `insertion` is on the screen. Else the error says
+    /// if the card is gone or another one is there.
+    fn check(&self, insertion: Insertion) -> Result<(), Error>;
+
+    /// Sends [`CardEvent::Left`] when the card of `insertion` leaves the
     /// screen, or at once if it is not there.
     fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>);
+
+    /// Keeps `unreset` as long as the card stays in `reader`.
+    fn hold(&self, reader: &str, unreset: async_channel::Sender<()>);
 }
 
 impl Screen for Mutex<Board> {
@@ -189,8 +231,16 @@ impl Screen for Mutex<Board> {
         lock(self).current()
     }
 
+    fn check(&self, insertion: Insertion) -> Result<(), Error> {
+        lock(self).check(insertion)
+    }
+
     fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>) {
         lock(self).watch(insertion, events);
+    }
+
+    fn hold(&self, reader: &str, unreset: async_channel::Sender<()>) {
+        lock(self).hold(reader, unreset);
     }
 }
 
@@ -241,6 +291,7 @@ pub fn spawn<T: Transport>(
         insertions: 0,
         updates,
         watch: None,
+        unreset: Vec::new(),
     }));
     let shared = Arc::clone(&board);
     thread::spawn(move || run(&queue, connect, &shared));
@@ -368,7 +419,7 @@ mod tests {
 
     use super::*;
     use crate::bridge::PageReply;
-    use crate::signer::SignJob;
+    use crate::signer::{PinGate, SignJob};
 
     const A: &str = "A";
     const B: &str = "B";
@@ -681,7 +732,10 @@ mod tests {
         };
 
         worker.send(removed(A));
-        assert!(matches!(dialog.recv_blocking(), Ok(CardEvent::Removed)));
+        assert!(matches!(
+            dialog.recv_blocking(),
+            Ok(CardEvent::Left(Error::CardRemoved))
+        ));
         worker.send(inserted(A));
         until_read(&worker);
 
@@ -694,7 +748,9 @@ mod tests {
             pin: Pin::new(PIN).unwrap(),
             last: LastAttempt::Refuse,
             reply: Box::new(Page(answer)),
+            gate: PinGate::default(),
             done,
+            unreset: async_channel::bounded(1).0,
         }))));
         assert_eq!(answered.recv().unwrap(), Answer::Failed);
         assert!(matches!(
@@ -703,6 +759,39 @@ mod tests {
         ));
         let card = card.lock().unwrap();
         assert!(card.received().iter().all(|command| !command.carries_pin()));
+    }
+
+    #[test]
+    fn the_board_tells_a_removed_card_from_a_hidden_one() {
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
+        let first = until_read(&worker)[0].insertion;
+        assert!(worker.board.check(first).is_ok());
+        worker.send(inserted(B));
+        assert!(matches!(worker.board.check(first), Err(Error::AnotherCard)));
+        worker.send(removed(A));
+        assert!(matches!(worker.board.check(first), Err(Error::CardRemoved)));
+    }
+
+    #[test]
+    fn a_warning_ends_when_its_card_leaves_the_reader() {
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
+        until_read(&worker);
+        let held = |reader| {
+            let (unreset, left) = async_channel::bounded::<()>(1);
+            worker.board.hold(reader, unreset);
+            left
+        };
+        // A card in another reader changes nothing.
+        let left = held(A);
+        worker.send(inserted(B));
+        worker.send(removed(B));
+        assert!(!left.is_closed());
+        worker.send(removed(A));
+        assert!(left.is_closed());
+        // The card left before the warning.
+        assert!(held(A).is_closed());
     }
 
     #[test]
@@ -783,6 +872,7 @@ mod tests {
             insertions: 0,
             updates,
             watch: None,
+            unreset: Vec::new(),
         };
         board.apply(inserted(A));
         let old = board.current();

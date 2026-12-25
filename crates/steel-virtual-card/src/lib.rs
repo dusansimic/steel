@@ -265,6 +265,12 @@ impl VirtualCard {
         self.attempts
     }
 
+    /// The certificate (DER) of the key for signatures, when the card has one.
+    #[must_use]
+    pub fn signature_certificate(&self) -> Option<&[u8]> {
+        self.keys.get(1).map(|key| key.certificate.as_slice())
+    }
+
     /// True while the card accepts a signature without a new PIN.
     #[must_use]
     pub fn is_verified(&self) -> bool {

@@ -62,6 +62,7 @@ impl Cards {
             .find(|certificate| certificate.der == request.certificate)
             .expect("the certificate is on the card");
         card.sign_sha256(
+            &certificate.der,
             certificate.key.unwrap(),
             &request.digest,
             &Pin::new(PIN).unwrap(),

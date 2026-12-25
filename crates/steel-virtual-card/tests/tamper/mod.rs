@@ -14,6 +14,8 @@ pub struct Tamper<'a> {
     pub begin_error: Option<Error>,
     /// The error of the next end of a transaction, after the operation ran.
     pub end_error: Option<Error>,
+    /// The card that is in the reader after the next reset.
+    pub after_reset: Option<VirtualCard>,
     change: Box<Change<'a>>,
 }
 
@@ -27,6 +29,7 @@ impl<'a> Tamper<'a> {
             sent: Vec::new(),
             begin_error: None,
             end_error: None,
+            after_reset: None,
             change: Box::new(change),
         }
     }
@@ -42,6 +45,9 @@ impl Channel for Tamper<'_> {
     }
 
     fn reset(&mut self) -> Result<(), Error> {
+        if let Some(card) = self.after_reset.take() {
+            self.card = card;
+        }
         Channel::reset(&mut self.card)
     }
 }

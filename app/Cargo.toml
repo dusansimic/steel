@@ -29,6 +29,7 @@ zune-jpeg.workspace = true
 
 [dev-dependencies]
 steel-virtual-card.workspace = true
+tungstenite.workspace = true
 
 # It needs a display, so `cargo test` does not run it: `mise run test:gui`.
 [[test]]

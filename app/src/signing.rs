@@ -13,8 +13,8 @@ use steel_card::{Error, LastAttempt, Pin};
 use crate::Window;
 use crate::bridge::PageReply;
 use crate::pin_dialog;
-use crate::signer::{CardEvent, Outcome, Request, SignJob};
-use crate::worker::Message;
+use crate::signer::{CardEvent, Outcome, PinGate, Request, SignJob};
+use crate::worker::{Insertion, Message};
 
 const NOTIFICATION: &str = "sign-request";
 
@@ -24,6 +24,11 @@ pub(crate) struct Signing {
     current: RefCell<Option<Rc<Flow>>>,
     /// The message about the last signature.
     message: RefCell<Option<adw::AlertDialog>>,
+    /// The warning about a card that did not reset. While it is there, no page
+    /// can ask for a signature.
+    not_reset: RefCell<Option<adw::AlertDialog>>,
+    /// The user closed the window while the card worked with the PIN.
+    close_after: Cell<bool>,
     unknown: RefCell<Option<adw::Toast>>,
 }
 
@@ -32,6 +37,9 @@ pub(crate) struct Signing {
 enum Stop {
     PageGone,
     CardRemoved,
+    /// Another card is on the screen.
+    CardChanged,
+    WindowClosed,
 }
 
 #[derive(Debug, Default)]
@@ -39,12 +47,16 @@ struct Flow {
     stopped: Cell<Option<Stop>>,
     /// The dialog that waits for the user.
     dialog: RefCell<Option<adw::AlertDialog>>,
-    /// The PIN is with the worker, so a dialog cannot stop the signature.
+    gate: PinGate,
+    /// The PIN is with the worker, so the card leaving the screen changes no
+    /// dialog.
     signing: Cell<bool>,
 }
 
 impl Flow {
+    /// Stops the signature, unless the PIN is on its way to the card already.
     fn stop(&self, reason: Stop) {
+        self.gate.stop();
         if self.stopped.get().is_none() {
             self.stopped.set(Some(reason));
         }
@@ -81,18 +93,33 @@ enum Ending {
     Silent,
     Toast(String),
     Message(String, String),
+    /// The card did not reset. The channel closes when the card leaves.
+    NotReset(String, async_channel::Receiver<()>),
 }
 
 /// The page asks for a signature. The bridge asks for one at a time.
 pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageReply>) {
     let signing = window.signing();
+    // A card that did not reset gets no further work. The warning stays.
+    if signing.not_reset.borrow().is_some() {
+        reply.send(Answer::Failed);
+        window.present();
+        return;
+    }
+    // The page of the last request left. Its PIN can be on the card right now.
+    let old = signing.current.borrow().clone();
+    if let Some(old) = old {
+        old.stop(Stop::PageGone);
+        if old.gate.is_sent() {
+            reply.send(Answer::Failed);
+            return;
+        }
+    }
     if let Some(message) = signing.message.take() {
         message.force_close();
     }
     let flow = Rc::new(Flow::default());
-    if let Some(old) = signing.current.replace(Some(Rc::clone(&flow))) {
-        old.stop(Stop::PageGone);
-    }
+    signing.current.replace(Some(Rc::clone(&flow)));
     // The browser is in front, so the user must learn about the question.
     let application = window.application();
     if !window.is_active()
@@ -116,8 +143,26 @@ pub(crate) fn start(window: &Window, request: SignRequest, reply: Box<dyn PageRe
             }
             drop(current);
             finish(&window, ending);
+            // The card is free now. A warning about it keeps the window open.
+            if signing.close_after.take() && signing.not_reset.borrow().is_none() {
+                window.close();
+            }
         }
     ));
+}
+
+/// The window wants to close. False keeps it open: the card has the PIN, and
+/// the process must not end before the reset. The window then closes by itself.
+pub(crate) fn may_close(window: &Window) -> bool {
+    let signing = window.signing();
+    let flow = signing.current.borrow().clone();
+    let Some(flow) = flow else {
+        return true;
+    };
+    flow.stop(Stop::WindowClosed);
+    let sent = flow.gate.is_sent();
+    signing.close_after.set(sent);
+    !sent
 }
 
 /// The page stopped to wait.
@@ -184,8 +229,13 @@ async fn run(
     let watched = Rc::clone(flow);
     glib::spawn_future_local(async move {
         while let Ok(event) = card.recv().await {
-            if matches!(event, CardEvent::Removed) && !watched.signing.get() {
-                watched.stop(Stop::CardRemoved);
+            if let CardEvent::Left(error) = event
+                && !watched.signing.get()
+            {
+                watched.stop(match error {
+                    Error::AnotherCard => Stop::CardChanged,
+                    _ => Stop::CardRemoved,
+                });
             }
         }
     });
@@ -224,16 +274,32 @@ async fn run(
         Some(Ok(pin)) => pin,
     };
 
+    give_to_card(window, flow, request, insertion, pin, last, reply).await
+}
+
+/// Gives the PIN to the worker and waits until the card work is done.
+async fn give_to_card(
+    window: &Window,
+    flow: &Flow,
+    request: SignRequest,
+    insertion: Insertion,
+    pin: Pin,
+    last: LastAttempt,
+    reply: Box<dyn PageReply>,
+) -> Ending {
     let (done, outcome) = async_channel::bounded(1);
+    let (unreset, left) = async_channel::bounded(1);
     flow.signing.set(true);
     window.ask_worker(Message::Sign(Request::Sign(Box::new(SignJob {
         insertion,
-        certificate: std::mem::take(&mut request.certificate),
+        certificate: request.certificate,
         digest: request.digest,
         pin,
         last,
         reply,
+        gate: flow.gate.clone(),
         done,
+        unreset,
     }))));
     let progress = plain_toast(&gettext("Signing…"));
     progress.set_timeout(0);
@@ -254,9 +320,14 @@ async fn run(
             ..
         }) => Ending::Toast(page_stopped()),
         Ok(Outcome {
+            result: Err(Error::ResetFailed(cause)),
+            ..
+        }) => Ending::NotReset(not_reset(cause.as_deref()), left),
+        Ok(Outcome {
             result: Err(error), ..
         }) => failure(&error),
-        Err(_) => failure(&Error::CardRemoved),
+        // The worker ended without an answer, so nothing is known.
+        Err(_) => no_answer(),
     }
 }
 
@@ -267,6 +338,8 @@ fn stopped(stop: Stop, reply: Box<dyn PageReply>) -> Ending {
     match stop {
         Stop::PageGone => Ending::Toast(page_stopped()),
         Stop::CardRemoved => removed(),
+        Stop::CardChanged => changed(),
+        Stop::WindowClosed => Ending::Silent,
     }
 }
 
@@ -276,7 +349,8 @@ fn page_stopped() -> String {
 
 fn signed(purpose: &Purpose) -> String {
     match purpose {
-        Purpose::Login => gettext("Signed in to ePorezi"),
+        // Steel does not see if the portal accepts the signature.
+        Purpose::Login => gettext("Login signed. Continue on the web page."),
         Purpose::TaxForm { name } => gettext("Signed: {name}").replace("{name}", name),
         Purpose::Unknown => gettext("Document signed"),
     }
@@ -296,11 +370,35 @@ fn removed() -> Ending {
     )
 }
 
-/// The message for an error of the card.
+fn changed() -> Ending {
+    Ending::Message(
+        gettext("The Card Was Changed"),
+        gettext("Nothing was signed. Start again on the web page."),
+    )
+}
+
+fn could_not_sign() -> Ending {
+    Ending::Message(
+        gettext("Could Not Sign"),
+        gettext(
+            "Nothing was signed. Remove the card, insert it again and start again on the web page.",
+        ),
+    )
+}
+
+fn no_answer() -> Ending {
+    Ending::Message(
+        gettext("Remove the Card"),
+        gettext("Steel does not know if the card signed. Check on the web page."),
+    )
+}
+
+/// The message for an error of the card. No signature left the card.
 fn failure(error: &Error) -> Ending {
     let (heading, body) = match error {
         Error::Locked | Error::WrongPin { attempts_left: 0 } => return locked(),
         Error::CardRemoved | Error::NoCard | Error::NoReader => return removed(),
+        Error::AnotherCard => return changed(),
         Error::WrongPin { attempts_left } => (
             gettext("Wrong PIN"),
             ngettext(
@@ -320,16 +418,7 @@ fn failure(error: &Error) -> Ending {
             gettext("The Card Is in Use"),
             gettext("Nothing was signed. Close the other program and start again on the web page."),
         ),
-        Error::ResetFailed(cause) => (
-            gettext("Remove the Card Now"),
-            not_reset(cause.as_deref()),
-        ),
-        _ => (
-            gettext("Could Not Sign"),
-            gettext(
-                "Nothing was signed. Remove the card, insert it again and start again on the web page.",
-            ),
-        ),
+        _ => return could_not_sign(),
     };
     Ending::Message(heading, body)
 }
@@ -345,7 +434,7 @@ fn not_reset(cause: Option<&Error>) -> String {
         Some(_) => gettext("Nothing was signed."),
     };
     let advice = gettext(
-        "The card did not reset. Until you remove it, other programs can sign without your PIN.",
+        "The card did not reset. Until you remove it, other programs might sign without your PIN.",
     );
     format!("{what} {advice}")
 }
@@ -362,6 +451,21 @@ fn finish(window: &Window, ending: Ending) {
             let message = pin_dialog::message(&heading, &body);
             window.signing().message.replace(Some(message.clone()));
             message.present(Some(window));
+        }
+        Ending::NotReset(body, left) => {
+            let warning = pin_dialog::warning_until_removed(&gettext("Remove the Card Now"), &body);
+            window.signing().not_reset.replace(Some(warning.clone()));
+            warning.present(Some(window));
+            glib::spawn_future_local(glib::clone!(
+                #[weak]
+                window,
+                async move {
+                    // The worker drops the other end when the card leaves.
+                    let _ = left.recv().await;
+                    warning.force_close();
+                    window.signing().not_reset.take();
+                }
+            ));
         }
     }
 }

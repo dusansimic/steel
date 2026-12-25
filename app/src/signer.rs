@@ -2,9 +2,12 @@
 //!
 //! The worker keeps the certificates of the card that it read last, so that the
 //! bridge gets them without a new card access. Only the card on the screen can
-//! sign, and its [`Insertion`] goes with each step up to the PIN.
+//! sign, and its [`Insertion`] goes with each step up to the PIN. The card
+//! library then checks the certificate on the connection that gets the PIN,
+//! because the board can learn late that the card changed.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, mpsc};
 
 use steel_bridge::Answer;
@@ -39,7 +42,43 @@ pub enum Request {
 pub enum CardEvent {
     /// With the insertion of the card that the PIN dialog is about.
     Attempts(Insertion, Result<u8, Error>),
-    Removed,
+    /// The card of the dialog left the screen: removed, or another card is
+    /// there.
+    Left(Error),
+}
+
+const WAITING: u8 = 0;
+const STOPPED: u8 = 1;
+const SENT: u8 = 2;
+
+/// Decides between the PIN and everything that stops it: a window that closes,
+/// a page that left, a removed card. Only one of the two wins.
+#[derive(Debug, Clone, Default)]
+pub struct PinGate(Arc<AtomicU8>);
+
+impl PinGate {
+    /// Stops the PIN. It has no effect when the PIN is on its way already.
+    pub fn stop(&self) {
+        self.change(STOPPED);
+    }
+
+    /// Directly before the PIN goes to the card. False when something stopped
+    /// it.
+    pub fn send(&self) -> bool {
+        self.change(SENT) == SENT
+    }
+
+    /// True when the PIN is on its way, so the card work must end with a reset.
+    pub fn is_sent(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == SENT
+    }
+
+    /// The first change wins. Returns the state after the call.
+    fn change(&self, to: u8) -> u8 {
+        self.0
+            .compare_exchange(WAITING, to, Ordering::SeqCst, Ordering::SeqCst)
+            .map_or_else(|now| now, |_| to)
+    }
 }
 
 /// One signature with the PIN that the user typed.
@@ -52,7 +91,10 @@ pub struct SignJob {
     pub pin: Pin,
     pub last: LastAttempt,
     pub reply: Box<dyn PageReply>,
+    pub gate: PinGate,
     pub done: async_channel::Sender<Outcome>,
+    /// Kept while a card that did not reset is in its reader.
+    pub unreset: async_channel::Sender<()>,
 }
 
 /// The data is personal and the PIN is secret.
@@ -185,29 +227,42 @@ impl Signer {
         screen: &impl Screen,
         connect: &mut impl FnMut(&str) -> Result<T, Error>,
     ) {
-        // The PIN must not go to another card or for a page that left.
+        // The first, cheap check: what the board knows.
+        let check = || {
+            screen.check(job.insertion)?;
+            if job.reply.is_cancelled() {
+                job.gate.stop();
+            }
+            Ok(())
+        };
+        // Directly before the PIN. The gate comes last: it tells a window that
+        // closes that the PIN is gone.
         let allowed = || {
-            if screen.current() != job.insertion {
-                Err(Error::CardRemoved)
-            } else if job.reply.is_cancelled() {
-                Err(Error::Pcsc(pcsc::Error::Cancelled))
-            } else {
+            check()?;
+            if job.gate.send() {
                 Ok(())
+            } else {
+                Err(Error::Pcsc(pcsc::Error::Cancelled))
             }
         };
-        let signature = allowed().and_then(|()| {
-            let card = self
-                .read
-                .as_ref()
-                .filter(|card| card.insertion == job.insertion)
-                .ok_or(Error::CardRemoved)?;
-            let key = card.key(&job.certificate).ok_or(Error::CardRemoved)?;
+        let card = self
+            .read
+            .as_ref()
+            .filter(|card| card.insertion == job.insertion);
+        let signature = check().and_then(|()| {
+            let card = card.ok_or(Error::CardRemoved)?;
+            let key = card.key(&job.certificate).ok_or(Error::AnotherCard)?;
             let guarded = Guard {
                 transport: connect(&card.reader)?,
                 allowed: &allowed,
             };
-            Card::new(guarded).sign_sha256(key, &job.digest, &job.pin, job.last)
+            Card::new(guarded).sign_sha256(&job.certificate, key, &job.digest, &job.pin, job.last)
         });
+        if matches!(signature, Err(Error::ResetFailed(_)))
+            && let Some(card) = card
+        {
+            screen.hold(&card.reader, job.unreset.clone());
+        }
         job.finish(signature);
     }
 }
@@ -302,6 +357,7 @@ mod tests {
         changes_from: usize,
         looks: AtomicUsize,
         watched: Mutex<Vec<Insertion>>,
+        held: Mutex<Vec<(String, async_channel::Sender<()>)>>,
     }
 
     impl Screen for Shown {
@@ -314,8 +370,20 @@ mod tests {
             }
         }
 
+        fn check(&self, insertion: Insertion) -> Result<(), Error> {
+            if self.current() == insertion {
+                Ok(())
+            } else {
+                Err(Error::CardRemoved)
+            }
+        }
+
         fn watch(&self, insertion: Insertion, _: async_channel::Sender<CardEvent>) {
             self.watched.lock().unwrap().push(insertion);
+        }
+
+        fn hold(&self, reader: &str, unreset: async_channel::Sender<()>) {
+            self.held.lock().unwrap().push((reader.to_owned(), unreset));
         }
     }
 
@@ -363,41 +431,64 @@ mod tests {
         card.received().iter().filter(|c| c.carries_pin()).count()
     }
 
-    /// Signs with the card and returns the outcome and the answers to the page.
-    fn sign(
-        card: &Mutex<VirtualCard>,
-        signer: &mut Signer,
-        certificate: Vec<u8>,
-        pin: &str,
-        cancelled_from: usize,
-        screen: &Shown,
-    ) -> (Outcome, Vec<Answer>) {
+    /// A job for the card of insertion 1, and what comes back from it.
+    struct Job {
+        sign: SignJob,
+        answers: Arc<Mutex<Vec<Answer>>>,
+        outcome: async_channel::Receiver<Outcome>,
+        left: async_channel::Receiver<()>,
+    }
+
+    fn job(certificate: Vec<u8>, pin: &str, cancelled_from: usize) -> Job {
         let page = Page {
             cancelled_from,
             ..Page::default()
         };
         let answers = Arc::clone(&page.answers);
         let (done, outcome) = async_channel::unbounded();
-        let job = SignJob {
+        let (unreset, left) = async_channel::bounded(1);
+        let sign = SignJob {
             insertion: Insertion::of(1),
             certificate,
             digest: [7; 32],
             pin: Pin::new(pin).unwrap(),
             last: LastAttempt::Refuse,
             reply: Box::new(page),
+            gate: PinGate::default(),
             done,
+            unreset,
         };
-        signer.handle(Request::Sign(Box::new(job)), screen, &mut |_| {
+        Job {
+            sign,
+            answers,
+            outcome,
+            left,
+        }
+    }
+
+    /// Signs with the card and returns the outcome and the answers to the page.
+    fn sign(
+        card: &Mutex<VirtualCard>,
+        signer: &mut Signer,
+        job: Job,
+        screen: &Shown,
+    ) -> (Outcome, Vec<Answer>) {
+        signer.handle(Request::Sign(Box::new(job.sign)), screen, &mut |_| {
             Ok(Shared(card))
         });
-        let answers = answers.lock().unwrap().clone();
-        (outcome.try_recv().unwrap(), answers)
+        let answers = job.answers.lock().unwrap().clone();
+        (job.outcome.try_recv().unwrap(), answers)
     }
 
     #[test]
     fn signs_with_one_pin_command_and_resets_the_card() {
         let (card, mut signer, certificate) = read(Scenario::Normal);
-        let (outcome, answers) = sign(&card, &mut signer, certificate, PIN, 0, &Shown::default());
+        let (outcome, answers) = sign(
+            &card,
+            &mut signer,
+            job(certificate, PIN, 0),
+            &Shown::default(),
+        );
         assert!(outcome.result.is_ok() && outcome.delivered);
         assert!(matches!(&answers[..], [Answer::Signed(s)] if s.len() == 256));
         assert_eq!(pins(&card), 1);
@@ -410,9 +501,7 @@ mod tests {
         let (outcome, answers) = sign(
             &card,
             &mut signer,
-            certificate,
-            "0000",
-            0,
+            job(certificate, "0000", 0),
             &Shown::default(),
         );
         assert!(matches!(
@@ -433,9 +522,7 @@ mod tests {
             let (outcome, _) = sign(
                 &card,
                 &mut signer,
-                certificate,
-                PIN,
-                cancelled_from,
+                job(certificate, PIN, cancelled_from),
                 &screen,
             );
             assert!(outcome.result.is_err() && !outcome.delivered);
@@ -452,7 +539,7 @@ mod tests {
                 changes_from,
                 ..Shown::default()
             };
-            let (outcome, answers) = sign(&card, &mut signer, certificate, PIN, 0, &screen);
+            let (outcome, answers) = sign(&card, &mut signer, job(certificate, PIN, 0), &screen);
             assert!(matches!(outcome.result, Err(Error::CardRemoved)));
             assert_eq!(answers, [Answer::Failed]);
             assert_eq!(pins(&card), 0, "changed at look {changes_from}");
@@ -463,10 +550,86 @@ mod tests {
     fn another_card_gets_no_pin() {
         let (card, mut signer, _) = read(Scenario::Normal);
         let (_, _, old) = read(Scenario::Normal);
-        let (outcome, answers) = sign(&card, &mut signer, old, PIN, 0, &Shown::default());
-        assert!(matches!(outcome.result, Err(Error::CardRemoved)));
+        let (outcome, answers) = sign(&card, &mut signer, job(old, PIN, 0), &Shown::default());
+        assert!(matches!(outcome.result, Err(Error::AnotherCard)));
         assert_eq!(answers, [Answer::Failed]);
         assert_eq!(pins(&card), 0);
+    }
+
+    /// The card changed and the board does not know it yet: the connection
+    /// reaches the new card while all numbers still match.
+    #[test]
+    fn a_card_that_replaced_the_read_one_gets_no_pin() {
+        let (_, mut signer, certificate) = read(Scenario::Normal);
+        let (card, _, _) = read(Scenario::Normal);
+        let job = job(certificate, PIN, 0);
+        let (outcome, answers) = sign(&card, &mut signer, job, &Shown::default());
+        assert!(matches!(outcome.result, Err(Error::AnotherCard)));
+        assert_eq!(answers, [Answer::Failed]);
+        assert_eq!(pins(&card), 0);
+        assert_eq!(card.lock().unwrap().attempts_left(), 3);
+    }
+
+    #[test]
+    fn a_stopped_gate_keeps_the_pin() {
+        let (card, mut signer, certificate) = read(Scenario::Normal);
+        let job = job(certificate, PIN, 0);
+        let gate = job.sign.gate.clone();
+        gate.stop();
+        let (outcome, _) = sign(&card, &mut signer, job, &Shown::default());
+        assert!(matches!(
+            outcome.result,
+            Err(Error::Pcsc(pcsc::Error::Cancelled))
+        ));
+        assert_eq!(pins(&card), 0);
+        assert!(!gate.is_sent());
+    }
+
+    #[test]
+    fn the_first_change_of_a_gate_wins() {
+        let gate = PinGate::default();
+        gate.stop();
+        assert!(!gate.send() && !gate.is_sent());
+        let gate = PinGate::default();
+        assert!(gate.send());
+        gate.stop();
+        assert!(gate.is_sent() && gate.send());
+    }
+
+    #[test]
+    fn a_failed_reset_holds_the_warning_for_the_reader() {
+        /// A card that signs and then does not reset.
+        struct NoReset<'a>(Shared<'a>);
+
+        impl Transport for NoReset<'_> {
+            fn atr(&mut self) -> Result<Vec<u8>, Error> {
+                self.0.atr()
+            }
+
+            fn transaction(
+                &mut self,
+                end: End,
+                operation: &mut dyn FnMut(&mut dyn Channel),
+            ) -> Result<(), Error> {
+                self.0.transaction(End::Leave, operation)?;
+                match end {
+                    End::Reset => Err(Error::ResetFailed(None)),
+                    End::Leave => Ok(()),
+                }
+            }
+        }
+
+        let (card, mut signer, certificate) = read(Scenario::Normal);
+        let job = job(certificate, PIN, 0);
+        let screen = Shown::default();
+        signer.handle(Request::Sign(Box::new(job.sign)), &screen, &mut |_| {
+            Ok(NoReset(Shared(&card)))
+        });
+        let outcome = job.outcome.try_recv().unwrap();
+        assert!(matches!(outcome.result, Err(Error::ResetFailed(None))));
+        assert_eq!(*job.answers.lock().unwrap(), [Answer::Failed]);
+        assert!(matches!(&screen.held.lock().unwrap()[..], [(reader, _)] if reader == READER));
+        assert!(!job.left.is_closed());
     }
 
     #[test]
@@ -494,16 +657,7 @@ mod tests {
 
     #[test]
     fn debug_output_has_no_pin_and_no_data() {
-        let (done, _outcome) = async_channel::unbounded();
-        let job = SignJob {
-            insertion: Insertion::of(1),
-            certificate: vec![0x30],
-            digest: [7; 32],
-            pin: Pin::new(PIN).unwrap(),
-            last: LastAttempt::Refuse,
-            reply: Box::new(Page::default()),
-            done,
-        };
+        let job = job(vec![0x30], PIN, 0).sign;
         assert_eq!(format!("{job:?}"), "SignJob");
         assert_eq!(format!("{:?}", Request::Sign(Box::new(job))), "Sign");
     }

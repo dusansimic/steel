@@ -194,19 +194,26 @@ fn through_pcscd() {
     assert!(identity.person.surname == "Петровић");
     assert!(card.read_photo().unwrap().starts_with(&[0xFF, 0xD8]));
     let certificates = card.certificates().unwrap();
-    let signature_key = certificates
+    let signature_certificate = certificates
         .list
         .iter()
         .find(|c| c.role == Role::Signature)
-        .and_then(|c| c.key)
         .unwrap();
+    let certificate = &signature_certificate.der;
+    let signature_key = signature_certificate.key.unwrap();
     assert_eq!(card.attempts_left().unwrap(), 3);
 
     let digest: [u8; 32] = Sha256::digest(b"text").into();
     let pin = |text| Pin::new(text).unwrap();
     let resets = virtual_card.lock().unwrap().resets();
     let signature = card
-        .sign_sha256(signature_key, &digest, &pin(PIN), LastAttempt::Refuse)
+        .sign_sha256(
+            certificate,
+            signature_key,
+            &digest,
+            &pin(PIN),
+            LastAttempt::Refuse,
+        )
         .unwrap();
     assert_eq!(signature.len(), 256);
     // The same connection works after its own reset.
@@ -221,7 +228,7 @@ fn through_pcscd() {
         card.verify_pin(&pin("9999"), LastAttempt::Refuse),
         Err(Error::WrongPin { attempts_left: 2 })
     ));
-    card.change_pin(&pin(PIN), &pin("5678"), LastAttempt::Refuse)
+    card.change_pin(certificate, &pin(PIN), &pin("5678"), LastAttempt::Refuse)
         .unwrap();
     card.verify_pin(&pin("5678"), LastAttempt::Refuse).unwrap();
 

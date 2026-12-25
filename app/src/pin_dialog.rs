@@ -14,7 +14,8 @@ const SHOWN_BYTES: usize = 50_000;
 
 /// The question of one signature. `attempts` is `None` when another program is
 /// logged in to the card, which hides the counter.
-pub(crate) fn pin_dialog(
+#[must_use]
+pub fn pin_dialog(
     request: &SignRequest,
     attempts: Option<u8>,
     xml: &Rc<str>,
@@ -37,10 +38,15 @@ pub(crate) fn pin_dialog(
         content.append(&warning());
     }
     let entry = pin_entry();
-    let sign = dialog.clone();
-    entry.connect_changed(move |entry| {
-        sign.set_response_enabled("sign", PIN_LENGTH.contains(&entry.text_length()));
-    });
+    // Weak: the entry is a part of the dialog. A strong reference would keep
+    // the dialog, the document and the name in memory for all time.
+    entry.connect_changed(glib::clone!(
+        #[weak]
+        dialog,
+        move |entry| {
+            dialog.set_response_enabled("sign", PIN_LENGTH.contains(&entry.text_length()));
+        }
+    ));
     content.append(&entry);
     content.append(&attempts_label(attempts));
     let show = gtk::Button::builder()
@@ -214,6 +220,15 @@ pub(crate) fn last_attempt() -> adw::AlertDialog {
     ]);
     dialog.set_response_appearance("continue", adw::ResponseAppearance::Destructive);
     dialog
+}
+
+/// A warning that only the removal of the card ends.
+pub(crate) fn warning_until_removed(heading: &str, body: &str) -> adw::AlertDialog {
+    adw::AlertDialog::builder()
+        .heading(heading)
+        .body(body)
+        .can_close(false)
+        .build()
 }
 
 /// A message that the user only closes.

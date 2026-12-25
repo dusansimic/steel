@@ -1,7 +1,7 @@
 //! The `ePorezi` signature: the PIN dialog and the Sign In view, with the
 //! virtual card and a page that the test plays.
 
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,10 @@ use steel::{BridgeStatus, PageReply};
 use steel_bridge::{Answer, Config, Purpose, SignRequest};
 use steel_card::{Card, Channel, End, Role, Transport};
 use steel_virtual_card::PIN;
+
+use tungstenite::WebSocket;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::HeaderValue;
 
 use super::*;
 
@@ -33,14 +37,42 @@ pub const TESTS: &[Test] = &[
     ("sign_unknown_document", unknown_document),
     ("sign_unknown_operation", unknown_operation),
     ("sign_bridge_status", bridge_status),
+    (
+        "sign_bridge_stops_while_the_card_is_busy",
+        bridge_stops_while_the_card_is_busy,
+    ),
+    ("sign_quit_waits_for_the_reset", quit_waits_for_the_reset),
+    (
+        "sign_close_does_not_wait_for_a_busy_card",
+        close_does_not_wait_for_a_busy_card,
+    ),
+    ("sign_card_that_did_not_reset", card_that_did_not_reset),
+    ("sign_worker_that_dies", worker_that_dies),
+    ("sign_dialog_leaves_the_memory", dialog_leaves_the_memory),
     ("sign_screenshots", screenshots),
 ];
 
 const PRODUCTION: &str = "https://eporezi.purs.gov.rs";
 const LOGIN: &str = "<envelopaEPrijave><timestamp>1798196400</timestamp></envelopaEPrijave>";
 
+/// What a test does to the card while the window uses it.
+#[derive(Default)]
+struct Hooks {
+    /// Held by a test: a transaction waits before it starts, as when another
+    /// program has the card.
+    busy: Arc<Mutex<()>>,
+    /// Held by a test: the signature command waits. The card has the PIN then.
+    slow: Mutex<()>,
+    /// The worker is at the signature command.
+    signing: AtomicBool,
+    /// The card does not reset at the end of an operation.
+    no_reset: AtomicBool,
+    /// The worker dies at the signature command.
+    crash: AtomicBool,
+}
+
 /// A connection to the card that the test keeps.
-struct Shared(Arc<Mutex<VirtualCard>>);
+struct Shared(Arc<Mutex<VirtualCard>>, Arc<Hooks>);
 
 impl Transport for Shared {
     fn atr(&mut self) -> Result<Vec<u8>, Error> {
@@ -52,7 +84,35 @@ impl Transport for Shared {
         end: End,
         operation: &mut dyn FnMut(&mut dyn Channel),
     ) -> Result<(), Error> {
-        self.0.lock().unwrap().transaction(end, operation)
+        let hooks = &self.1;
+        drop(hooks.busy.lock().unwrap());
+        self.0.lock().unwrap().transaction(end, &mut |channel| {
+            operation(&mut Slow { channel, hooks });
+        })?;
+        if end == End::Reset && hooks.no_reset.load(Ordering::SeqCst) {
+            return Err(Error::ResetFailed(None));
+        }
+        Ok(())
+    }
+}
+
+struct Slow<'a> {
+    channel: &'a mut dyn Channel,
+    hooks: &'a Hooks,
+}
+
+impl Channel for Slow<'_> {
+    fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error> {
+        if command.get(1) == Some(&0x2A) {
+            self.hooks.signing.store(true, Ordering::SeqCst);
+            drop(self.hooks.slow.lock().unwrap());
+            assert!(!self.hooks.crash.load(Ordering::SeqCst), "a planned crash");
+        }
+        self.channel.transmit(command)
+    }
+
+    fn reset(&mut self) -> Result<(), Error> {
+        self.channel.reset()
     }
 }
 
@@ -76,6 +136,7 @@ impl PageReply for Page {
 struct Desk {
     window: Window,
     card: Arc<Mutex<VirtualCard>>,
+    hooks: Arc<Hooks>,
     worker: worker::Worker,
     certificate: Vec<u8>,
 }
@@ -92,8 +153,9 @@ impl Desk {
             .expect("a signature certificate")
             .der;
         let card = Arc::new(Mutex::new(card));
-        let shared = Arc::clone(&card);
-        let worker = worker::spawn(move |_| Ok(Shared(Arc::clone(&shared))));
+        let hooks = Arc::new(Hooks::default());
+        let (shared, seen) = (Arc::clone(&card), Arc::clone(&hooks));
+        let worker = worker::spawn(move |_| Ok(Shared(Arc::clone(&shared), Arc::clone(&seen))));
         worker.send(inserted(READER));
         let window = Window::new(application, worker.clone());
         window.set_default_size(width, height);
@@ -103,6 +165,7 @@ impl Desk {
         Self {
             window,
             card,
+            hooks,
             worker,
             certificate,
         }
@@ -312,7 +375,10 @@ fn signs_with_the_pin_of_the_dialog(application: &adw::Application) {
     let window = &desk.window;
     let person = translated("Person");
     for (purpose, message) in [
-        (Purpose::Login, translated("Signed in to ePorezi")),
+        (
+            Purpose::Login,
+            translated("Login signed. Continue on the web page."),
+        ),
         (
             Purpose::TaxForm {
                 name: "PP-OPO".to_owned(),
@@ -478,6 +544,16 @@ fn card_removed(application: &adw::Application) {
     close_message(window, "The Card Was Removed");
     assert_eq!(desk.pins(), 0);
     assert!(all::<gtk::Entry>(window).is_empty());
+
+    // Another card in a second reader takes the screen.
+    desk.worker.send(inserted(READER));
+    wait_until("the card", || holds(window, &translated("Person")));
+    let answers = desk.login();
+    self::dialog(window, "Sign In to ePorezi?");
+    desk.worker.send(inserted("Second reader"));
+    assert_eq!(answer(&answers), Answer::Failed);
+    close_message(window, "The Card Was Changed");
+    assert_eq!(desk.pins(), 0);
 }
 
 fn page_gone(application: &adw::Application) {
@@ -639,6 +715,234 @@ fn bridge_status(application: &adw::Application) {
     assert!(retry(&window).is_none());
 }
 
+/// Takes the lock of a card that another program uses. The thread gives it back
+/// when the test drops the sender, or after a time, so that a test that fails
+/// does not wait for ever.
+fn another_program(busy: &Arc<Mutex<()>>) -> Sender<()> {
+    let (release, released) = mpsc::channel();
+    let (taken, is_taken) = mpsc::channel();
+    let busy = Arc::clone(busy);
+    std::thread::spawn(move || {
+        let _card = busy.lock().unwrap();
+        taken.send(()).unwrap();
+        let _ = released.recv_timeout(Duration::from_secs(10));
+    });
+    is_taken.recv().expect("the card is taken");
+    release
+}
+
+/// A page that speaks to the bridge, up to the list of the readers.
+struct Portal(WebSocket<TcpStream>);
+
+impl Portal {
+    fn connect(window: &Window) -> Self {
+        let port = window.bridge_port().expect("a bridge");
+        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the bridge listens");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .expect("a timeout");
+        let mut request = format!("ws://127.0.0.1:{port}/")
+            .into_client_request()
+            .expect("an address");
+        request
+            .headers_mut()
+            .insert("Origin", HeaderValue::from_static(PRODUCTION));
+        let (socket, _) = tungstenite::client(request, stream).expect("a WebSocket");
+        let mut page = Self(socket);
+        page.receive();
+        page.ask(
+            r#"{"operation":"GET_INFO","input":{"sbSession":"123e4567-e89b-12d3-a456-426614174000","host":""}}"#,
+        );
+        page
+    }
+
+    fn send(&mut self, message: &str) {
+        self.0
+            .send(tungstenite::Message::text(message.to_owned()))
+            .expect("the message goes out");
+    }
+
+    fn receive(&mut self) -> String {
+        self.0.read().expect("a reply").to_string()
+    }
+
+    fn ask(&mut self, message: &str) -> String {
+        self.send(message);
+        self.receive()
+    }
+}
+
+const TERMINALS: &str = r#"{"operation":"GET_TERMINALS","input":{"providerId":3}}"#;
+
+fn bridge_stops_while_the_card_is_busy(application: &adw::Application) {
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    window.start_bridge(Config {
+        ports: vec![0],
+        ..Config::default()
+    });
+    let mut page = Portal::connect(window);
+    assert!(page.ask(TERMINALS).contains(READER));
+
+    // The read of a new card waits for the other program, and the question of
+    // the page waits behind it.
+    let release = another_program(&desk.hooks.busy);
+    desk.worker.send(inserted(READER));
+    page.send(r#"{"operation":"GET_CERTIFICATES","input":{"terminalId":0}}"#);
+    pump(Duration::from_millis(300));
+    let start = Instant::now();
+    WidgetExt::activate_action(window, "win.restart-bridge", None).expect("the action exists");
+    assert!(start.elapsed() < Duration::from_secs(3), "restart waits");
+
+    let mut page = Portal::connect(window);
+    page.send(TERMINALS);
+    pump(Duration::from_millis(300));
+    let start = Instant::now();
+    window.close();
+    assert!(start.elapsed() < Duration::from_secs(3), "close waits");
+    assert!(!window.is_visible());
+    drop(release);
+}
+
+fn quit_waits_for_the_reset(application: &adw::Application) {
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    let answers = desk.login();
+    let slow = desk.hooks.slow.lock().unwrap();
+    sign(window, PIN);
+    wait_until("the signature", || {
+        desk.hooks.signing.load(Ordering::SeqCst)
+    });
+    // The card has the PIN now.
+    application.activate_action("quit", None);
+    window.close();
+    pump(Duration::from_millis(300));
+    assert!(window.is_visible(), "the window closed before the reset");
+    assert!(answers.try_recv().is_err());
+
+    drop(slow);
+    wait_until("the window closes", || !window.is_visible());
+    assert!(matches!(answer(&answers), Answer::Signed(_)));
+    assert_eq!(desk.pins(), 1);
+    let card = desk.card.lock().unwrap();
+    assert!(!card.is_verified(), "no reset");
+}
+
+fn close_does_not_wait_for_a_busy_card(application: &adw::Application) {
+    // The PIN waits for the card, which another program has.
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    let answers = desk.login();
+    let dialog = dialog(window, "Sign In to ePorezi?");
+    let release = another_program(&desk.hooks.busy);
+    entry(&dialog).set_text(PIN);
+    button(&dialog, "_Sign").emit_clicked();
+    pump(Duration::from_millis(200));
+    window.close();
+    assert!(!window.is_visible(), "close waits for the card");
+    drop(release);
+    assert_eq!(answer(&answers), Answer::Failed);
+    assert_eq!(desk.pins(), 0);
+
+    // The dialog still waits for the user. As for every GNOME dialog, the first
+    // close ends the dialog and the next one ends the window.
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    let answers = desk.login();
+    entry(&self::dialog(window, "Sign In to ePorezi?")).set_text(PIN);
+    window.close();
+    assert_eq!(answer(&answers), Answer::Cancelled);
+    closed(window);
+    window.close();
+    assert!(!window.is_visible());
+    assert_eq!(desk.pins(), 0);
+}
+
+fn card_that_did_not_reset(application: &adw::Application) {
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    desk.hooks.no_reset.store(true, Ordering::SeqCst);
+    let answers = desk.login();
+    let slow = desk.hooks.slow.lock().unwrap();
+    sign(window, PIN);
+    wait_until("the signature", || {
+        desk.hooks.signing.load(Ordering::SeqCst)
+    });
+    // The user closes the window, and then the reset fails.
+    window.close();
+    drop(slow);
+    assert_eq!(answer(&answers), Answer::Failed);
+    let warning = dialog(window, "Remove the Card Now");
+    assert!(window.is_visible(), "the window closed with the warning");
+    assert!(warning.body().contains(&translated(
+        "The card did not reset. Until you remove it, other programs might sign without your PIN."
+    )));
+    // Escape, the close button of the window and a new request do not end the
+    // warning.
+    assert!(!warning.close(), "the warning closes");
+    window.close();
+    assert!(window.is_visible(), "the window closed with the warning");
+    let commands = desk.card.lock().unwrap().received().len();
+    let answers = desk.login();
+    assert_eq!(answers.try_recv(), Ok(Answer::Failed));
+    pump(Duration::from_millis(300));
+    assert_eq!(window.visible_dialog().as_ref(), Some(warning.upcast_ref()));
+    assert_eq!(desk.card.lock().unwrap().received().len(), commands);
+    assert_eq!(desk.pins(), 1);
+
+    // The card leaves, and the next card can sign.
+    desk.worker.send(Message::Reader(ReaderEvent::CardRemoved {
+        reader: READER.to_owned(),
+    }));
+    closed(window);
+    desk.hooks.no_reset.store(false, Ordering::SeqCst);
+    desk.worker.send(inserted(READER));
+    wait_until("the card", || holds(window, &translated("Person")));
+    let answers = desk.login();
+    sign(window, PIN);
+    assert!(matches!(answer(&answers), Answer::Signed(_)));
+}
+
+/// Without an answer from the card work, the window says nothing that it does
+/// not know.
+fn worker_that_dies(application: &adw::Application) {
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    desk.hooks.crash.store(true, Ordering::SeqCst);
+    let answers = desk.login();
+    sign(window, PIN);
+    // The reply is dropped, which the bridge counts as a failure.
+    wait_until("the reply is gone", || {
+        answers.try_recv() == Err(mpsc::TryRecvError::Disconnected)
+    });
+    let message = dialog(window, "Remove the Card");
+    assert!(message.body().contains(&translated(
+        "Steel does not know if the card signed. Check on the web page."
+    )));
+}
+
+/// A closed dialog must not keep the document and the name in memory.
+fn dialog_leaves_the_memory(application: &adw::Application) {
+    let desk = Desk::new(application, Scenario::Normal, 480, 720);
+    let window = &desk.window;
+    let xml: Rc<str> = LOGIN.into();
+    let request = desk.request(Purpose::Login, LOGIN);
+    let (dialog, entry) = steel::pin_dialog(&request, Some(3), &xml);
+    dialog.present(Some(window));
+    pump(Duration::from_millis(100));
+    entry.set_text(PIN);
+    button(&dialog, "Show _Document").emit_clicked();
+    pump(Duration::from_millis(100));
+    dialog.force_close();
+    closed(window);
+
+    let weak = dialog.downgrade();
+    drop((dialog, entry));
+    pump(Duration::from_millis(300));
+    assert!(weak.upgrade().is_none(), "the dialog stays in memory");
+    assert_eq!(Rc::strong_count(&xml), 1, "the document stays in memory");
+}
+
 fn screenshots(application: &adw::Application) {
     let output = PathBuf::from(
         std::env::var_os("STEEL_SCREENSHOTS").unwrap_or_else(|| "screenshots".into()),
@@ -713,6 +1017,14 @@ fn screenshots(application: &adw::Application) {
             sign(&desk.window, "0000");
             self::dialog(&desk.window, "Wrong PIN");
             shot(&desk.window, "pin-wrong");
+            desk.window.destroy();
+
+            let desk = Desk::new(application, Scenario::Normal, width, height);
+            desk.hooks.no_reset.store(true, Ordering::SeqCst);
+            let _answers = desk.login();
+            sign(&desk.window, PIN);
+            self::dialog(&desk.window, "Remove the Card Now");
+            shot(&desk.window, "pin-not-reset");
             desk.window.destroy();
 
             for (name, status) in [

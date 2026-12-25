@@ -632,8 +632,8 @@ msgstr "Veb stranica je zatvorena pre nego što je dobila potpis."
 msgid "The web page stopped the request. Nothing was signed."
 msgstr "Veb stranica je prekinula zahtev. Ništa nije potpisano."
 
-msgid "Signed in to ePorezi"
-msgstr "Prijavljeni ste na ePoreze"
+msgid "Login signed. Continue on the web page."
+msgstr "Prijava je potpisana. Nastavite na veb stranici."
 
 msgid "Signed: {name}"
 msgstr "Potpisano: {name}"
@@ -646,6 +646,12 @@ msgstr "Kartica je zaključana"
 
 msgid "There are no PIN attempts left. Only the police (MUP) can unlock the card."
 msgstr "Nema više pokušaja za PIN. Samo policija (MUP) može da otključa karticu."
+
+msgid "The Card Was Changed"
+msgstr "Kartica je zamenjena"
+
+msgid "Nothing was signed. Start again on the web page."
+msgstr "Ništa nije potpisano. Počnite ponovo na veb stranici."
 
 msgid "The Card Was Removed"
 msgstr "Kartica je izvađena"
@@ -668,6 +674,12 @@ msgstr "Kartica je zauzeta"
 msgid "Nothing was signed. Close the other program and start again on the web page."
 msgstr "Ništa nije potpisano. Zatvorite drugi program i počnite ponovo na veb stranici."
 
+msgid "Remove the Card"
+msgstr "Izvadite karticu"
+
+msgid "Steel does not know if the card signed. Check on the web page."
+msgstr "Steel ne zna da li je kartica potpisala. Proverite na veb stranici."
+
 msgid "Remove the Card Now"
 msgstr "Odmah izvadite karticu"
 
@@ -686,8 +698,8 @@ msgstr "PIN je pogrešan i ništa nije potpisano."
 msgid "Nothing was signed."
 msgstr "Ništa nije potpisano."
 
-msgid "The card did not reset. Until you remove it, other programs can sign without your PIN."
-msgstr "Kartica nije resetovana. Dok je ne izvadite, drugi programi mogu da potpisuju bez vašeg PIN-a."
+msgid "The card did not reset. Until you remove it, other programs might sign without your PIN."
+msgstr "Kartica nije resetovana. Dok je ne izvadite, drugi programi bi mogli da potpisuju bez vašeg PIN-a."
 
 msgid "Active while this window is open"
 msgstr "Aktivna dok je ovaj prozor otvoren"

@@ -1,9 +1,9 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use steel_bridge::{Config, Server, SignRequest};
+use steel_bridge::{Config, SignRequest};
 
-use crate::bridge::{self, BridgeStatus, PageEvent, PageReply};
+use crate::bridge::{self, Bridge, BridgeStatus, PageEvent, PageReply};
 use crate::card_page::CardPage;
 use crate::export::Export;
 use crate::sign_in_page::SignInPage;
@@ -34,7 +34,7 @@ mod imp {
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
         /// The `ePorezi` bridge, while the window is open.
-        pub bridge: RefCell<Option<Server>>,
+        pub(crate) bridge: RefCell<Option<Bridge>>,
         pub bridge_config: OnceCell<Config>,
         pub(crate) signing: Signing,
     }
@@ -74,6 +74,10 @@ mod imp {
 
     impl WindowImpl for Window {
         fn close_request(&self) -> glib::Propagation {
+            // The card can still work with the PIN.
+            if !signing::may_close(&self.obj()) {
+                return glib::Propagation::Stop;
+            }
             window_state::save(&*self.obj());
             drop(self.bridge.take());
             self.parent_close_request()
@@ -165,7 +169,7 @@ impl Window {
     /// The port of the bridge. `None` without a bridge.
     #[must_use]
     pub fn bridge_port(&self) -> Option<u16> {
-        self.imp().bridge.borrow().as_ref().map(Server::port)
+        self.imp().bridge.borrow().as_ref().map(Bridge::port)
     }
 
     pub fn show_bridge(&self, status: BridgeStatus) {

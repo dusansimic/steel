@@ -34,6 +34,21 @@ fn pin(text: &str) -> Pin {
     Pin::new(text).unwrap()
 }
 
+/// The certificate that the user saw.
+fn certificate(card: &VirtualCard) -> Vec<u8> {
+    card.signature_certificate()
+        .expect("a certificate")
+        .to_vec()
+}
+
+/// The commands are those of the check of the certificate: they select and read
+/// the certificate file of signatures, and no other file.
+fn assert_certificate_check(commands: &[Received]) {
+    assert!(commands.len() > 2);
+    assert_eq!(commands[0].0, bytes("00 A4 00 00 02 71 03"));
+    assert!(commands[1..].iter().all(|c| c.0[..2] == [0x00, 0xB0]));
+}
+
 fn pin_commands(commands: &[Received]) -> usize {
     commands.iter().filter(|c| c.carries_pin()).count()
 }
@@ -48,13 +63,14 @@ enum Action {
 const ACTIONS: [Action; 3] = [Action::Verify, Action::Change, Action::Sign];
 
 fn run(card: &mut Tamper<'_>, action: Action, text: &str, last: LastAttempt) -> Result<(), Error> {
+    let certificate = certificate(&card.card);
     let mut card = Card::new(card);
     let pin = pin(text);
     match action {
         Action::Verify => card.verify_pin(&pin, last),
-        Action::Change => card.change_pin(&pin, &self::pin("87654321"), last),
+        Action::Change => card.change_pin(&certificate, &pin, &self::pin("87654321"), last),
         Action::Sign => card
-            .sign_sha256(SIGNATURE_KEY, &DIGEST, &pin, last)
+            .sign_sha256(&certificate, SIGNATURE_KEY, &DIGEST, &pin, last)
             .map(drop),
     }
 }
@@ -90,11 +106,16 @@ fn verify_command() {
 #[test]
 fn change_commands() {
     let mut card = virtual_card(Scenario::Normal);
+    let certificate = certificate(&card);
     let mut reader = Card::new(&mut card);
     reader
-        .change_pin(&pin(PIN), &pin("87654321"), Refuse)
+        .change_pin(&certificate, &pin(PIN), &pin("87654321"), Refuse)
         .unwrap();
-    assert_eq!(card.received(), commands(&[SELECT, STATE, VERIFY, CHANGE]));
+    let received = card.received();
+    let pins = received.len() - 2;
+    assert_eq!(received[..2], commands(&[SELECT, STATE]));
+    assert_certificate_check(&received[2..pins]);
+    assert_eq!(received[pins..], commands(&[VERIFY, CHANGE]));
     assert_eq!(card.resets(), 1);
     assert!(!card.is_verified());
 
@@ -109,8 +130,9 @@ fn change_commands() {
 #[test]
 fn sign_commands() {
     let mut card = virtual_card(Scenario::Normal);
+    let certificate = certificate(&card);
     Card::new(&mut card)
-        .sign_sha256(SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
+        .sign_sha256(&certificate, SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
         .unwrap();
     // PKCS#1 v1.5 with SHA-256 for 2048 bits. The first byte goes in P2.
     let mut sign = bytes("00 2A 9E 00 FF 01");
@@ -120,9 +142,13 @@ fn sign_commands() {
     ));
     sign.extend(DIGEST);
     sign.push(0x00);
-    let mut expected = commands(&[SELECT, STATE, VERIFY, "00 22 41 B6 07 80 01 00 84 02 60 19"]);
+    let mut expected = commands(&[VERIFY, "00 22 41 B6 07 80 01 00 84 02 60 19"]);
     expected.push(Received(sign));
-    assert_eq!(card.received(), expected);
+    let received = card.received();
+    let pin = received.len() - expected.len();
+    assert_eq!(received[..2], commands(&[SELECT, STATE]));
+    assert_certificate_check(&received[2..pin]);
+    assert_eq!(received[pin..], expected);
 }
 
 fn verify_signature(certificate: &Certificate, message: &[u8], signature: &[u8]) {
@@ -147,7 +173,13 @@ fn signatures_of_both_keys_verify() {
         let certificates = reader.certificates().unwrap().list;
         for certificate in &certificates {
             let signature = reader
-                .sign_sha256(certificate.key.unwrap(), &digest, &pin(PIN), Refuse)
+                .sign_sha256(
+                    &certificate.der,
+                    certificate.key.unwrap(),
+                    &digest,
+                    &pin(PIN),
+                    Refuse,
+                )
                 .unwrap();
             verify_signature(certificate, message, &signature);
         }
@@ -160,10 +192,11 @@ fn signatures_of_both_keys_verify() {
 #[test]
 fn each_signature_needs_the_pin() {
     let mut card = virtual_card(Scenario::Normal);
+    let certificate = certificate(&card);
     let mut reader = Card::new(&mut card);
     for _ in 0..2 {
         reader
-            .sign_sha256(SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
+            .sign_sha256(&certificate, SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
             .unwrap();
     }
     assert_eq!(pin_commands(card.received()), 2);
@@ -327,7 +360,8 @@ fn card_removed_in_the_middle() {
 fn reset_after_a_failed_signature() {
     // The card has no such key, after a correct PIN.
     let mut card = virtual_card(Scenario::Normal);
-    let result = Card::new(&mut card).sign_sha256(KeyId([0, 0]), &DIGEST, &pin(PIN), Refuse);
+    let der = certificate(&card);
+    let result = Card::new(&mut card).sign_sha256(&der, KeyId([0, 0]), &DIGEST, &pin(PIN), Refuse);
     assert!(matches!(result, Err(Error::Status { status: 0x6A88, .. })));
     assert_eq!(card.resets(), 1);
     assert!(!card.is_verified());
@@ -355,12 +389,47 @@ fn short_signature_is_an_error() {
 #[test]
 fn no_application_selection_between_pin_and_signature() {
     let mut card = virtual_card(Scenario::Normal);
+    let certificate = certificate(&card);
     Card::new(&mut card)
-        .sign_sha256(SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
+        .sign_sha256(&certificate, SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse)
         .unwrap();
     let after_pin = card.received().iter().skip_while(|c| !c.carries_pin());
     assert!(after_pin.clone().count() > 1);
     assert!(after_pin.into_iter().all(|c| c.0[1] != 0xA4));
+}
+
+/// The user saw the certificate of one card and another one is in the reader.
+#[test]
+fn another_card_gets_no_pin() {
+    let seen = certificate(&virtual_card(Scenario::Normal));
+    for scenario in [
+        Scenario::Normal,
+        Scenario::NoCertificates,
+        Scenario::OneAttemptLeft,
+    ] {
+        let mut card = virtual_card(scenario);
+        let attempts = card.attempts_left();
+        let mut reader = Card::new(&mut card);
+        let signed = reader.sign_sha256(&seen, SIGNATURE_KEY, &DIGEST, &pin(PIN), Confirmed);
+        assert!(matches!(signed, Err(Error::AnotherCard)), "{scenario:?}");
+        let changed = reader.change_pin(&seen, &pin(PIN), &pin("87654321"), Confirmed);
+        assert!(matches!(changed, Err(Error::AnotherCard)), "{scenario:?}");
+        assert_eq!(pin_commands(card.received()), 0, "{scenario:?}");
+        assert_eq!(card.attempts_left(), attempts);
+    }
+}
+
+/// A login of another program makes the library reset the card, which connects
+/// again. A card can change there, so the check of the certificate comes after.
+#[test]
+fn a_card_that_changed_during_the_reset_gets_no_pin() {
+    let mut card = plain(logged_in_elsewhere(Scenario::LoginSurvivesSelection));
+    let seen = certificate(&card.card);
+    card.after_reset = Some(virtual_card(Scenario::Normal));
+    let signed = Card::new(&mut card).sign_sha256(&seen, SIGNATURE_KEY, &DIGEST, &pin(PIN), Refuse);
+    assert!(matches!(signed, Err(Error::AnotherCard)));
+    assert!(card.after_reset.is_none(), "there was no reset");
+    assert_eq!(pin_commands(&card.sent), 0);
 }
 
 #[test]

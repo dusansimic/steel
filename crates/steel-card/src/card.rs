@@ -5,7 +5,7 @@ use crate::certificate::RsaKey;
 use crate::pin::pkcs1_sha256_block;
 use crate::{
     Address, Certificate, Certificates, Document, DocumentKind, End, Error, Identity, KeyId,
-    LastAttempt, Person, Pin, Transport, certificate, key_map,
+    LastAttempt, Person, Pin, Role, Transport, certificate, key_map,
 };
 
 /// The card application with the keys and certificates (PKCS#15).
@@ -124,14 +124,22 @@ impl<T: Transport> Card<T> {
 
     /// Checks the PIN and then resets the card.
     pub fn verify_pin(&mut self, pin: &Pin, last: LastAttempt) -> Result<(), Error> {
-        self.transaction(End::Reset, |session| verify(session, pin, last))
+        self.transaction(End::Reset, |session| verify(session, None, pin, last))
     }
 
-    /// Changes the PIN and then resets the card.
-    pub fn change_pin(&mut self, old: &Pin, new: &Pin, last: LastAttempt) -> Result<(), Error> {
+    /// Changes the PIN and then resets the card. `certificate` (DER) is one of
+    /// the card that the user saw: another card gets [`Error::AnotherCard`] and
+    /// no PIN.
+    pub fn change_pin(
+        &mut self,
+        certificate: &[u8],
+        old: &Pin,
+        new: &Pin,
+        last: LastAttempt,
+    ) -> Result<(), Error> {
         self.transaction(End::Reset, |session| {
             // The card refuses a change without a check of the old PIN before it.
-            verify(session, old, last)?;
+            verify(session, Some(certificate), old, last)?;
             let mut data = Zeroizing::new([0; 16]);
             data[..8].copy_from_slice(old.padded());
             data[8..].copy_from_slice(new.padded());
@@ -140,9 +148,12 @@ impl<T: Transport> Card<T> {
     }
 
     /// Signs a SHA-256 digest with RSA PKCS#1 v1.5. Checks the PIN, signs and
-    /// resets the card, also when a step fails.
+    /// resets the card, also when a step fails. `certificate` (DER) is the one
+    /// that the user saw, and `key` is its key: a card without the certificate
+    /// gets [`Error::AnotherCard`] and no PIN.
     pub fn sign_sha256(
         &mut self,
+        certificate: &[u8],
         key: KeyId,
         digest: &[u8; 32],
         pin: &Pin,
@@ -150,7 +161,7 @@ impl<T: Transport> Card<T> {
     ) -> Result<Vec<u8>, Error> {
         let block = pkcs1_sha256_block(digest);
         self.transaction(End::Reset, |session| {
-            verify(session, pin, last)?;
+            verify(session, Some(certificate), pin, last)?;
             // Do not select an application from here: it can cancel the PIN check.
             let [k0, k1] = key.0;
             let set_key = session.exchange(Command {
@@ -241,11 +252,20 @@ fn read_data_file(session: &mut Session<'_>, file: [u8; 2]) -> Result<Vec<u8>, E
     session.read(header.len(), length.into())
 }
 
-/// A certificate file starts with the length of the rest.
 fn read_certificate(
     session: &mut Session<'_>,
     file: [u8; 2],
 ) -> Result<Option<(Certificate, Option<RsaKey>)>, Error> {
+    read_certificate_der(session, file)?
+        .map(Certificate::parse)
+        .transpose()
+}
+
+/// A certificate file starts with the length of the rest.
+fn read_certificate_der(
+    session: &mut Session<'_>,
+    file: [u8; 2],
+) -> Result<Option<Vec<u8>>, Error> {
     match session.select_file(file, None)?.status {
         OK => {}
         FILE_NOT_FOUND => return Ok(None),
@@ -262,7 +282,27 @@ fn read_certificate(
         return Ok(None);
     }
     let content = session.read(2, length.into())?;
-    Certificate::parse(certificate::decompress(&content)?).map(Some)
+    certificate::decompress(&content).map(Some)
+}
+
+/// Stops when the card does not have `certificate`. A card that replaced the
+/// one of the user must not get the PIN, and only this connection knows which
+/// card gets it.
+fn expect_certificate(session: &mut Session<'_>, certificate: &[u8]) -> Result<(), Error> {
+    // The usual file of a certificate of this kind comes first, so that the
+    // check reads one file.
+    let mut files = certificate::FILES;
+    if Certificate::parse(certificate.to_vec()).is_ok_and(|(c, _)| c.role == Role::Signature) {
+        files.reverse();
+    }
+    for file in files {
+        match read_certificate_der(session, file) {
+            Ok(Some(found)) if found == certificate => return Ok(()),
+            Ok(_) | Err(Error::Malformed(_) | Error::Status { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Error::AnotherCard)
 }
 
 fn attempts_left(session: &mut Session<'_>) -> Result<u8, Error> {
@@ -277,9 +317,14 @@ fn attempts_left(session: &mut Session<'_>) -> Result<u8, Error> {
     }
 }
 
-/// Reads the counter in the same transaction, so it is current, and then sends
-/// the PIN one time.
-fn verify(session: &mut Session<'_>, pin: &Pin, last: LastAttempt) -> Result<(), Error> {
+/// Reads the counter in the same transaction, so it is current, checks that the
+/// card has `certificate` and then sends the PIN one time.
+fn verify(
+    session: &mut Session<'_>,
+    certificate: Option<&[u8]>,
+    pin: &Pin,
+    last: LastAttempt,
+) -> Result<(), Error> {
     select_crypto(session)?;
     let attempts = match attempts_left(session) {
         // The login of another program hides the counter. A reset ends it.
@@ -290,6 +335,10 @@ fn verify(session: &mut Session<'_>, pin: &Pin, last: LastAttempt) -> Result<(),
         }
         attempts => attempts?,
     };
+    // After the reset above: it connects again, maybe to another card.
+    if let Some(certificate) = certificate {
+        expect_certificate(session, certificate)?;
+    }
     match attempts {
         0 => return Err(Error::Locked),
         1 if last == LastAttempt::Refuse => return Err(Error::LastAttempt),

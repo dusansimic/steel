@@ -100,7 +100,7 @@ def test_e2_login(steel, virtual_card, portal, output, browser):
     result = page.result()
     assert result["status"] == 0, result
     assert_signature(result["xml"], LOGIN, output)
-    shows_part(app, "Signed in to ePorezi")
+    shows_part(app, "Login signed. Continue on the web page.")
     # One PIN check, with the PIN of the dialog and not the PIN of the page.
     assert pin_commands(card) == ["correct"]
     app.assert_log_is_clean()
