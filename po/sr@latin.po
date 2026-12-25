@@ -520,3 +520,213 @@ msgstr "Strana {page} od {pages}"
 #: app/src/sheet.rs
 msgid "Steel read this data from the card. This is not an official document."
 msgstr "Ove podatke je sa kartice pročitala aplikacija Steel. Ovo nije službeni dokument."
+
+msgid "Accept the test portal of the tax administration"
+msgstr "Prihvati probni portal Poreske uprave"
+
+msgid "_Cancel"
+msgstr "_Otkaži"
+
+msgid "_Sign"
+msgstr "_Potpiši"
+
+msgid "Show _Document"
+msgstr "Prikaži _dokument"
+
+msgid "Sign In to ePorezi?"
+msgstr "Prijavljujete se na ePoreze?"
+
+msgid "Sign Tax Form?"
+msgstr "Potpisujete poresku prijavu?"
+
+msgid "Sign Unknown Document?"
+msgstr "Potpisujete nepoznat dokument?"
+
+msgid "The ePorezi test portal"
+msgstr "Probni portal ePorezi"
+
+msgid "{portal} asks you to sign in with the certificate of {name}."
+msgstr "{portal} traži da se prijavite sertifikatom na ime {name}."
+
+msgid "{portal} asks you to sign {form} with the certificate of {name}."
+msgstr "{portal} traži da potpišete {form} sertifikatom na ime {name}."
+
+msgid "{portal} asks you to sign a document with the certificate of {name}."
+msgstr "{portal} traži da potpišete dokument sertifikatom na ime {name}."
+
+msgid "Steel does not know this document. Read it before you sign. Your signature can be as binding as your handwritten one."
+msgstr "Steel ne prepoznaje ovaj dokument. Pročitajte ga pre potpisivanja. Vaš potpis može da obavezuje isto kao svojeručni."
+
+msgid "Another program is logged in to the card. Steel ends that login when you sign."
+msgstr "Drugi program je prijavljen na karticu. Steel će tu prijavu prekinuti kada potpišete."
+
+msgid "Last PIN Attempt"
+msgstr "Poslednji pokušaj za PIN"
+
+msgid "If you enter a wrong PIN now, the card locks. Only the police (MUP) can unlock it."
+msgstr "Ako sada unesete pogrešan PIN, kartica će se zaključati. Samo policija (MUP) može da je otključa."
+
+msgid "C_ontinue"
+msgstr "_Nastavi"
+
+msgid "_Save…"
+msgstr "_Sačuvaj…"
+
+msgid "Only the start of the document shows. Save it to read all of it."
+msgstr "Prikazan je samo početak dokumenta. Sačuvajte ga da biste ga pročitali ceo."
+
+msgid "Document saved"
+msgstr "Dokument je sačuvan"
+
+msgid "Could not save the document"
+msgstr "Dokument nije sačuvan"
+
+msgid "Keep Steel Open"
+msgstr "Neka Steel bude otvoren"
+
+msgid "The page talks to Steel while its window is open."
+msgstr "Stranica komunicira sa Steel-om dok je njegov prozor otvoren."
+
+msgid "Choose “SmartBox” on the Page"
+msgstr "Izaberite „SmartBox“ na stranici"
+
+msgid "Leave the PIN field empty. Steel asks for your PIN."
+msgstr "Polje za PIN ostavite prazno. Steel će zatražiti vaš PIN."
+
+msgid "If It Does Not Work"
+msgstr "Ako ne radi"
+
+msgid "Chromium and Chrome"
+msgstr "Chromium i Chrome"
+
+msgid "The browser asks for permission to connect to the local network or to this device. Choose “Allow”."
+msgstr "Pregledač traži dozvolu za povezivanje sa lokalnom mrežom ili sa ovim uređajem. Izaberite „Dozvoli“ (Allow)."
+
+msgid "First Registration"
+msgstr "Prva registracija"
+
+msgid "It can still need an old Java applet. Steel cannot do that."
+msgstr "Može još uvek da traži stari Java aplet. Steel to ne može da zameni."
+
+msgid "ePorezi Help"
+msgstr "Pomoć za ePoreze"
+
+msgid "Could not open the browser"
+msgstr "Pregledač nije otvoren"
+
+msgid "ePorezi asked for something that Steel does not know ({operation})"
+msgstr "ePorezi traže nešto što Steel ne poznaje ({operation})"
+
+msgid "ePorezi asks for your signature"
+msgstr "ePorezi traže vaš potpis"
+
+msgid "Enter your PIN in Steel."
+msgstr "Unesite PIN u Steel-u."
+
+msgid "Signing…"
+msgstr "Potpisivanje…"
+
+msgid "The web page closed before it got the signature."
+msgstr "Veb stranica je zatvorena pre nego što je dobila potpis."
+
+msgid "The web page stopped the request. Nothing was signed."
+msgstr "Veb stranica je prekinula zahtev. Ništa nije potpisano."
+
+msgid "Signed in to ePorezi"
+msgstr "Prijavljeni ste na ePoreze"
+
+msgid "Signed: {name}"
+msgstr "Potpisano: {name}"
+
+msgid "Document signed"
+msgstr "Dokument je potpisan"
+
+msgid "The Card Is Locked"
+msgstr "Kartica je zaključana"
+
+msgid "There are no PIN attempts left. Only the police (MUP) can unlock the card."
+msgstr "Nema više pokušaja za PIN. Samo policija (MUP) može da otključa karticu."
+
+msgid "The Card Was Removed"
+msgstr "Kartica je izvađena"
+
+msgid "Nothing was signed. Insert the card and start again on the web page."
+msgstr "Ništa nije potpisano. Ubacite karticu i počnite ponovo na veb stranici."
+
+msgid "Wrong PIN"
+msgstr "Pogrešan PIN"
+
+msgid "One PIN Attempt Left"
+msgstr "Ostao je jedan pokušaj za PIN"
+
+msgid "Nothing was signed. Start again on the web page to confirm the last attempt."
+msgstr "Ništa nije potpisano. Počnite ponovo na veb stranici da biste potvrdili poslednji pokušaj."
+
+msgid "The Card Is in Use"
+msgstr "Kartica je zauzeta"
+
+msgid "Nothing was signed. Close the other program and start again on the web page."
+msgstr "Ništa nije potpisano. Zatvorite drugi program i počnite ponovo na veb stranici."
+
+msgid "Remove the Card Now"
+msgstr "Odmah izvadite karticu"
+
+msgid "Could Not Sign"
+msgstr "Potpisivanje nije uspelo"
+
+msgid "Nothing was signed. Remove the card, insert it again and start again on the web page."
+msgstr "Ništa nije potpisano. Izvadite karticu, ubacite je ponovo i počnite iznova na veb stranici."
+
+msgid "The card signed, but Steel did not send the signature to ePorezi."
+msgstr "Kartica je potpisala, ali Steel nije poslao potpis na ePoreze."
+
+msgid "The PIN was wrong and nothing was signed."
+msgstr "PIN je pogrešan i ništa nije potpisano."
+
+msgid "Nothing was signed."
+msgstr "Ništa nije potpisano."
+
+msgid "The card did not reset. Until you remove it, other programs can sign without your PIN."
+msgstr "Kartica nije resetovana. Dok je ne izvadite, drugi programi mogu da potpisuju bez vašeg PIN-a."
+
+msgid "Active while this window is open"
+msgstr "Aktivna dok je ovaj prozor otvoren"
+
+msgid "Ready"
+msgstr "Spremno"
+
+msgid "Another program uses the ePorezi connection. Close SmartBox and try again."
+msgstr "Drugi program koristi vezu za ePoreze. Zatvorite SmartBox i pokušajte ponovo."
+
+msgid "Port Busy"
+msgstr "Port zauzet"
+
+msgid "Other programs use all ePorezi ports. Close SmartBox and try again."
+msgstr "Drugi programi koriste sve portove za ePoreze. Zatvorite SmartBox i pokušajte ponovo."
+
+msgid "Not Available"
+msgstr "Nije dostupno"
+
+msgid "Portals"
+msgstr "Portali"
+
+msgid "Choose “SmartBox” and leave the PIN empty"
+msgstr "Izaberite „SmartBox“ i ostavite PIN prazan"
+
+msgid "Status"
+msgstr "Stanje"
+
+msgid "ePorezi connection"
+msgstr "Veza za ePoreze"
+
+msgid "{n} attempt left before the card locks"
+msgid_plural "{n} attempts left before the card locks"
+msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice"
+msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice"
+msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice"
+
+msgid "{n} attempt left before the card locks. Nothing was signed. To try again, start again on the web page."
+msgid_plural "{n} attempts left before the card locks. Nothing was signed. To try again, start again on the web page."
+msgstr[0] "Ostao je {n} pokušaj pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."
+msgstr[1] "Ostala su {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."
+msgstr[2] "Ostalo je {n} pokušaja pre zaključavanja kartice. Ništa nije potpisano. Za novi pokušaj počnite ponovo na veb stranici."

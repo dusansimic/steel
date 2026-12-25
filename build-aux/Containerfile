@@ -37,6 +37,13 @@ RUN dnf -y upgrade \
         xauth xdotool xorg-x11-server-Xvfb \
     && dnf clean all
 
+# The browsers of the end to end tests, in a fixed path. The environment also
+# sees the Python packages of the system, so the tests can use pytest and gi.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright/browsers
+RUN python3 -m venv --system-site-packages /opt/playwright \
+    && /opt/playwright/bin/pip install --no-cache-dir playwright==1.66.1 greenlet==3.5.6 \
+    && /opt/playwright/bin/playwright install --only-shell chromium firefox
+
 COPY --from=vpcd /out/ /
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 

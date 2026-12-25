@@ -7,10 +7,13 @@ the port of the virtual reader are those of the system.
 
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
+import eporezi
 import pytest
 from a11y import Window, wait_until
 
@@ -18,6 +21,38 @@ from a11y import Window, wait_until
 READER = "Virtual PCD 00 00"
 
 OUTPUT = Path(os.environ["STEEL_E2E_OUTPUT"])
+
+# The fictional person of the virtual card.
+SECRETS = {
+    "surname": "Петровић",
+    "given name": "Милица",
+    "personal number": "0101990710006",
+    "document number": "012345678",
+    "address": "Крунска 12а, Врачар, Београд",
+}
+
+# The longest time of one scenario, in seconds.
+TIME_LIMIT = 90
+
+
+@pytest.fixture(autouse=True)
+def time_limit():
+    def expired(*_):
+        raise TimeoutError("the scenario took too long")
+
+    signal.signal(signal.SIGALRM, expired)
+    signal.alarm(TIME_LIMIT)
+    yield
+    signal.alarm(0)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item):
+    """Keeps the result of a test, so that its fixtures can see a failure."""
+    report = yield
+    if report.when == "call":
+        item.failed = report.failed
+    return report
 
 
 @pytest.fixture
@@ -111,6 +146,17 @@ class App:
         self.directory = directory
         self.window = Window(process.pid)
 
+    def assert_log_is_clean(self):
+        """The log has no PIN, no personal data and no document."""
+        log = self.log.read_text()
+        for name, value in SECRETS.items():
+            assert value not in log, f"the {name} is in the log"
+        assert "envelopaEPrijave" not in log, "the document is in the log"
+        # A time or a process number can contain the digits of a PIN.
+        log = re.sub(r"\d\d:\d\d:\d\d\.\d+|:\d+\)", "", log)
+        for pin in ("1234", "4321", eporezi.PAGE_PIN):
+            assert pin not in log, "a PIN is in the log"
+
     def screenshot(self, name):
         subprocess.run(
             [
@@ -154,3 +200,36 @@ def steel(card_service, output, tmp_path):
         if app.process.poll() is None:
             app.screenshot("end")
             stop(app.process)
+
+
+@pytest.fixture
+def portal(request, output, tmp_path):
+    """Opens the fake ePorezi page in a browser."""
+    portals = []
+    # The test of the Flatpak uses this file without Playwright.
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browsers = []
+
+        def open_page(browser="firefox", origin=eporezi.ORIGIN):
+            home = tmp_path / "browser"
+            home.mkdir(exist_ok=True)
+            browsers.append(eporezi.launch(playwright, browser, home))
+            context = browsers[-1].new_context()
+            context.tracing.start(screenshots=True, snapshots=True)
+            if browser == "chromium":
+                # The user allows this in the browser.
+                context.grant_permissions(["local-network-access"], origin=origin)
+            portals.append(eporezi.Portal(context, origin))
+            return portals[-1]
+
+        yield open_page
+        failed = getattr(request.node, "failed", True)
+        for number, portal in enumerate(portals):
+            if failed:
+                portal.page.screenshot(path=output / f"page-{number}.png")
+            trace = output / f"trace-{number}.zip" if failed else None
+            portal.page.context.tracing.stop(path=trace)
+        for browser in browsers:
+            browser.close()

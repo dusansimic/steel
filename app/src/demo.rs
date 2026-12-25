@@ -1,6 +1,8 @@
 //! `--demo`: a virtual card instead of the card service.
 
-use steel_card::{DocumentKind, Error, ReaderEvent};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use steel_card::{Channel, DocumentKind, End, Error, ReaderEvent, Transport};
 use steel_virtual_card::{Scenario, VirtualCard};
 
 use crate::worker::{self, Message, Worker};
@@ -56,12 +58,35 @@ pub fn arguments(arguments: &[String]) -> Option<(Option<Demo>, Vec<String>)> {
     Some((Demo::parse(name), rest))
 }
 
+/// A connection to the one card of the demo, so that it keeps its keys and
+/// the PIN counter. The PIN is 1234.
+struct Shared(Arc<Mutex<VirtualCard>>);
+
+impl Transport for Shared {
+    fn atr(&mut self) -> Result<Vec<u8>, Error> {
+        Transport::atr(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn transaction(
+        &mut self,
+        end: End,
+        operation: &mut dyn FnMut(&mut dyn Channel),
+    ) -> Result<(), Error> {
+        let mut card = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        card.transaction(end, operation)
+    }
+}
+
 /// A worker that sees one reader, with the card of the scenario.
 #[must_use]
 pub fn worker(demo: Demo) -> Worker {
-    let worker = worker::spawn(move |_| match demo {
-        Demo::Card(kind, scenario) => Ok(VirtualCard::new(kind, scenario)),
-        _ => Err(Error::CardReset),
+    let card = match demo {
+        Demo::Card(kind, scenario) => Some(Arc::new(Mutex::new(VirtualCard::new(kind, scenario)))),
+        _ => None,
+    };
+    let worker = worker::spawn(move |_| match &card {
+        Some(card) => Ok(Shared(Arc::clone(card))),
+        None => Err(Error::CardReset),
     });
     let reader = READER.to_owned();
     worker.send(Message::Reader(match demo {

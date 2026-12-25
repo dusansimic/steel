@@ -2,8 +2,11 @@ app/src/application.rs
 app/src/card_page.rs
 app/src/card_picture.rs
 app/src/export.rs
+app/src/pin_dialog.rs
+app/src/portals.rs
 app/src/present.rs
 app/src/sheet.rs
+app/src/signing.rs
 app/src/sign_in_page.rs
 app/ui/card-page.blp
 app/ui/shortcuts-dialog.blp

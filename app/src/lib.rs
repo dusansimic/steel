@@ -2,27 +2,36 @@
 //!
 //! One worker thread owns the card. It sends a [`State`] for each change, and
 //! the window is a function of the last state.
+//!
+//! The window also serves the `ePorezi` bridge while it is open. The bridge asks
+//! the worker about the cards and the user about each signature.
 
 // The `imp` modules of gtk-rs take the imports of their parent.
 #![allow(clippy::wildcard_imports)]
 
 mod application;
+mod bridge;
 mod card_page;
 mod card_picture;
 #[cfg(feature = "demo")]
 pub mod demo;
 mod export;
 pub mod photo;
+mod pin_dialog;
+mod portals;
 mod present;
 mod reader_art;
 mod sheet;
 mod sign_in_page;
+mod signer;
+mod signing;
 mod state;
 mod window;
 mod window_state;
 pub mod worker;
 
 pub use application::{APP_ID, application, init, run};
+pub use bridge::{BridgeStatus, PageReply};
 pub use sheet::Sheet;
 pub use state::{CardData, Certificates, Failure, Photo, State};
 pub use window::Window;

@@ -106,6 +106,13 @@ class Window:
 
     def press(self, keys):
         """Types a key combination into the window, as xdotool writes it."""
+        self._xdotool("key", keys)
+
+    def type(self, text):
+        """Types text into the widget with the focus, as a person does."""
+        self._xdotool("type", text)
+
+    def _xdotool(self, *action):
         process = [] if self.pid is None else ["--pid", str(self.pid)]
         subprocess.run(
             [
@@ -119,8 +126,7 @@ class Window:
                 "Steel",
                 "windowfocus",
                 "--sync",
-                "key",
-                keys,
+                *action,
             ],
             check=True,
             timeout=TIMEOUT,

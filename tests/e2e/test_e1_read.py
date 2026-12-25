@@ -8,17 +8,8 @@ gi.require_version("Atspi", "2.0")
 
 import pcsc
 from a11y import wait_until
-from conftest import READER
+from conftest import READER, SECRETS
 from gi.repository import Atspi
-
-# The fictional person of the virtual card.
-SECRETS = {
-    "surname": "Петровић",
-    "given name": "Милица",
-    "personal number": "0101990710006",
-    "document number": "012345678",
-    "address": "Крунска 12а, Врачар, Београд",
-}
 
 EMPTY = "Insert Your ID Card"
 

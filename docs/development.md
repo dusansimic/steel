@@ -58,6 +58,12 @@ writes it to the place that the user selected.
 One worker thread owns the card (`worker.rs`). It sends one `State` for each
 change, and the window shows only what the last state contains.
 
+The `ePorezi` bridge (`crates/steel-bridge`) runs while the window is open. Its
+requests go to the same worker (`signer.rs`), and `signing.rs` shows the PIN
+dialog. Each insertion of a card has a number. A signature carries the number of
+the card that the dialog was opened for, so no other card gets the PIN. Start
+Steel with `--test-portal` to accept the test portal too.
+
 The interface tests (`app/tests/gui.rs`) run one time in each language. `mise run
 test:gui -- copy` runs only the tests that have `copy` in the name.
 
@@ -83,6 +89,21 @@ mise run shell
 meson setup _build --prefix="$PWD/_build/prefix"
 meson install -C _build
 ```
+
+## End to end tests
+
+`tests/e2e/` starts the real app with `pcscd` and the virtual card. Python
+drives the window through AT-SPI and `xdotool`. For a signature, Playwright
+opens a test page (`tests/e2e/eporezi.html`) in Firefox or Chromium, at the
+address of ePorezi. No request leaves the computer.
+
+The tests use the real ports of the bridge, so they run one after the other in
+the container. `mise run test:e2e -- -k e4` runs one scenario. When a test
+fails, `test-output/e2e/<test>/` has the logs, the screenshots and the
+Playwright trace.
+
+The image contains Playwright and its browsers. Their versions are in
+`build-aux/Containerfile`.
 
 ## The test with pcscd
 
