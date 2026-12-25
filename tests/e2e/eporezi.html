@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- The test page of Steel. It stands in for ePorezi and sends the messages of
+     the SmartBox protocol. It is not a copy of the real page. -->
+<meta charset="utf-8">
+<title>ePorezi test page</title>
+<label>PIN <input id="pin" type="password"></label>
+<button id="login">Sign In</button>
+<button id="form">Sign Tax Form</button>
+<script>
+  "use strict";
+
+  // The ports of SmartBox, in the order in which the page tries them.
+  const PORTS = [17165, 20806, 65097];
+  const DOCUMENTS = {
+    login: "<envelopaEPrijave><timestamp>1798196400</timestamp></envelopaEPrijave>",
+    form: "<envelopaEPrijave><deklaracijaZaglavlje><xmlPath>PP-OPO</xmlPath>" +
+      "</deklaracijaZaglavlje></envelopaEPrijave>",
+  };
+
+  // One entry for each signature that ended, for the test.
+  window.results = [];
+  let socket = null;
+
+  function receive(from) {
+    return new Promise((resolve, reject) => {
+      from.onmessage = (event) => resolve(JSON.parse(event.data));
+      from.onclose = () => reject(new Error("closed"));
+    });
+  }
+
+  async function connect() {
+    for (const port of PORTS) {
+      const candidate = new WebSocket(`ws://localhost:${port}/`);
+      try {
+        const greeting = await receive(candidate);
+        if (greeting.operation === "ON_OPEN_EVENT") {
+          window.port = port;
+          return candidate;
+        }
+      } catch {
+        // Nobody or another program has this port.
+      }
+    }
+    throw new Error("no SmartBox");
+  }
+
+  async function ask(operation, input) {
+    const reply = receive(socket);
+    socket.send(JSON.stringify({ operation, input }));
+    const answer = await reply;
+    if (answer.status !== 0) {
+      throw Object.assign(new Error("refused"), { status: answer.status });
+    }
+    return answer.payload;
+  }
+
+  async function sign(text) {
+    // ePorezi sends the PIN of its own field. Steel must not use it.
+    const pin = document.getElementById("pin").value;
+    if (socket === null) {
+      socket = await connect();
+      await ask("GET_INFO", { sbSession: crypto.randomUUID(), host: location.host });
+    }
+    await ask("GET_PROVIDERS");
+    const { terminals } = await ask("GET_TERMINALS", { providerId: 3 });
+    const { certificates } = await ask("GET_CERTIFICATES", { terminalId: terminals[0].id, pin });
+    const { xml } = await ask("GET_SIGNED_XML", {
+      certificate: certificates[0],
+      pin,
+      xml: btoa(text),
+    });
+    return xml;
+  }
+
+  for (const [id, text] of Object.entries(DOCUMENTS)) {
+    document.getElementById(id).addEventListener("click", async () => {
+      try {
+        window.results.push({ status: 0, xml: await sign(text) });
+      } catch (error) {
+        window.results.push({ status: error.status ?? null, error: error.message });
+      }
+    });
+  }
+</script>

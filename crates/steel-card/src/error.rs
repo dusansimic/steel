@@ -11,6 +11,9 @@ pub enum Error {
     NoCard,
     #[error("the card was removed")]
     CardRemoved,
+    /// The card does not have the certificate that the user saw. It got no PIN.
+    #[error("another card is in the reader")]
+    AnotherCard,
     #[error("another program reset the card")]
     CardReset,
     #[error("the card is not recognised (ATR {})", hex(.atr))]

@@ -61,7 +61,12 @@ impl Transport for PcscTransport {
             }
             Err((_, error)) => return Err(error.into()),
         };
-        operation(&mut PcscChannel(&mut transaction));
+        let mut channel = PcscChannel {
+            transaction: &mut transaction,
+            used: false,
+        };
+        operation(&mut channel);
+        let end = if channel.used { end } else { End::Leave };
         let reset = match end {
             // The result of the operation is more important than a failure to
             // end the transaction: for example, a PIN change is already done.
@@ -130,18 +135,27 @@ impl Drop for PcscTransport {
     }
 }
 
-struct PcscChannel<'a, 'card>(&'a mut Transaction<'card>);
+struct PcscChannel<'a, 'card> {
+    transaction: &'a mut Transaction<'card>,
+    /// True after the first command or reset.
+    used: bool,
+}
 
 impl Channel for PcscChannel<'_, '_> {
     fn transmit(&mut self, command: &[u8]) -> Result<Vec<u8>, Error> {
+        self.used = true;
         // The buffer is larger than any response to a short command.
         let mut buffer = Zeroizing::new([0; pcsc::MAX_BUFFER_SIZE]);
-        Ok(self.0.transmit(command, buffer.as_mut_slice())?.to_vec())
+        Ok(self
+            .transaction
+            .transmit(command, buffer.as_mut_slice())?
+            .to_vec())
     }
 
     fn reset(&mut self) -> Result<(), Error> {
+        self.used = true;
         // This also clears the reset mark of this connection.
-        self.0
+        self.transaction
             .reconnect(ShareMode::Shared, Protocols::ANY, Disposition::ResetCard)?;
         Ok(())
     }

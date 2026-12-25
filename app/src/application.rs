@@ -1,10 +1,14 @@
 //! The application: translations, resources, actions and start.
 
+use std::cell::Cell;
+use std::ops::ControlFlow;
 use std::path::Path;
+use std::rc::Rc;
 
 use adw::prelude::*;
 use gettextrs::gettext;
 use gtk::{gio, glib};
+use steel_bridge::Config;
 
 use crate::Window;
 use crate::worker::{self, Worker};
@@ -45,9 +49,31 @@ pub fn application(
         gtk::Window::set_default_icon_name(APP_ID);
         add_actions(application);
     });
-    application.connect_activate(move |application| match application.active_window() {
-        Some(window) => window.present(),
-        None => Window::new(application, start()).present(),
+    application.add_main_option(
+        "test-portal",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        &gettext("Accept the test portal of the tax administration"),
+        None,
+    );
+    let test_portal = Rc::new(Cell::new(false));
+    let option = Rc::clone(&test_portal);
+    application.connect_handle_local_options(move |_, options| {
+        option.set(options.contains("test-portal"));
+        ControlFlow::Continue(())
+    });
+    application.connect_activate(move |application| {
+        if let Some(window) = application.active_window() {
+            window.present();
+            return;
+        }
+        let window = Window::new(application, start());
+        window.start_bridge(Config {
+            test_portal: test_portal.get(),
+            ..Config::default()
+        });
+        window.present();
     });
     application
 }
@@ -66,7 +92,11 @@ fn add_actions(application: &adw::Application) {
             about_dialog().present(application.active_window().as_ref());
         })
         .build();
-    application.add_action_entries([quit, about]);
+    // The default action of the notification about a signature.
+    let show = gio::ActionEntry::builder("show")
+        .activate(|application: &adw::Application, _, _| application.activate())
+        .build();
+    application.add_action_entries([quit, about, show]);
     // libadwaita adds `app.shortcuts` with Ctrl+? from the resources.
     for (action, accelerator) in [
         ("app.quit", "<Control>q"),
@@ -100,6 +130,15 @@ fn about_dialog() -> adw::AboutDialog {
 /// Starts the application with the arguments of the process.
 #[must_use]
 pub fn run(arguments: &[String]) -> glib::ExitCode {
+    // The warnings of the bridge. Never more: a debug log could show what the
+    // page sends.
+    static LOGGER: glib::GlibLogger = glib::GlibLogger::new(
+        glib::GlibLoggerFormat::Plain,
+        glib::GlibLoggerDomain::CrateTarget,
+    );
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     init();
     #[cfg(feature = "demo")]
     if let Some((scenario, rest)) = crate::demo::arguments(arguments) {

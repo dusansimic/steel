@@ -2,35 +2,70 @@ using Gtk 4.0;
 using Adw 1;
 
 template $SteelSignInPage: Adw.Bin {
-  Stack states {
-    transition-type: crossfade;
-    vhomogeneous: false;
-    hhomogeneous: false;
+  Adw.PreferencesPage {
+    Adw.PreferencesGroup {
+      title: _("Portals");
 
-    StackPage {
-      name: "empty";
+      Adw.ActionRow {
+        title: "ePorezi";
+        subtitle: _("Choose “SmartBox” and leave the PIN empty");
 
-      child: Adw.StatusPage empty_page {
-        icon-name: "application-certificate-symbolic";
-      };
+        [suffix]
+        Button {
+          icon-name: "help-about-symbolic";
+          tooltip-text: _("ePorezi Help");
+          action-name: "win.eporezi-help";
+          valign: center;
+
+          styles [
+            "flat",
+          ]
+        }
+
+        [suffix]
+        Button {
+          label: _("Open");
+          action-name: "win.open-portal";
+          action-target: "'eporezi'";
+          valign: center;
+
+          styles [
+            "suggested-action",
+          ]
+        }
+      }
     }
 
-    StackPage {
-      name: "certificates";
+    Adw.PreferencesGroup status_group {
+      title: _("Status");
+      // Until the bridge starts.
+      visible: false;
 
-      child: Adw.PreferencesPage {
-        Adw.PreferencesGroup certificates_group {
-          title: _("Certificates");
+      Adw.ActionRow bridge_row {
+        title: _("ePorezi connection");
 
-          ListBox certificates {
-            selection-mode: none;
+        [suffix]
+        Label bridge_state {}
+      }
 
-            styles [
-              "boxed-list",
-            ]
-          }
-        }
-      };
+      Adw.ButtonRow bridge_retry {
+        title: _("_Try Again");
+        use-underline: true;
+        action-name: "win.restart-bridge";
+        visible: false;
+      }
+    }
+
+    Adw.PreferencesGroup certificates_group {
+      title: _("Certificates");
+
+      ListBox certificates {
+        selection-mode: none;
+
+        styles [
+          "boxed-list",
+        ]
+      }
     }
   }
 }

@@ -1,15 +1,18 @@
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
+use steel_bridge::{Config, SignRequest};
 
+use crate::bridge::{self, Bridge, BridgeStatus, PageEvent, PageReply};
 use crate::card_page::CardPage;
 use crate::export::Export;
 use crate::sign_in_page::SignInPage;
+use crate::signing::{self, Signing};
 use crate::worker::{Insertion, Message, Update, Worker};
-use crate::{State, present, window_state};
+use crate::{State, portals, present, window_state};
 
 mod imp {
-    use std::cell::{Cell, OnceCell};
+    use std::cell::{Cell, OnceCell, RefCell};
 
     use super::*;
 
@@ -30,6 +33,10 @@ mod imp {
         pub export: Export,
         /// The name of the last state, so that a state is announced one time.
         pub state_name: Cell<&'static str>,
+        /// The `ePorezi` bridge, while the window is open.
+        pub(crate) bridge: RefCell<Option<Bridge>>,
+        pub bridge_config: OnceCell<Config>,
+        pub(crate) signing: Signing,
     }
 
     #[glib::object_subclass]
@@ -56,13 +63,23 @@ mod imp {
             self.export.add_actions(&self.obj());
             window_state::restore(&*self.obj());
         }
+
+        fn dispose(&self) {
+            // Waits until the port is free.
+            drop(self.bridge.take());
+        }
     }
 
     impl WidgetImpl for Window {}
 
     impl WindowImpl for Window {
         fn close_request(&self) -> glib::Propagation {
+            // The card can still work with the PIN.
+            if !signing::may_close(&self.obj()) {
+                return glib::Propagation::Stop;
+            }
             window_state::save(&*self.obj());
+            drop(self.bridge.take());
             self.parent_close_request()
         }
     }
@@ -117,6 +134,73 @@ impl Window {
         }
     }
 
+    /// Serves the web page until the window closes.
+    pub fn start_bridge(&self, config: Config) {
+        // Only the first call sets the ports of this window.
+        let _ = self.imp().bridge_config.set(config);
+        self.restart_bridge();
+    }
+
+    fn restart_bridge(&self) {
+        let imp = self.imp();
+        let (Some(config), Some(worker)) = (imp.bridge_config.get(), imp.worker.get()) else {
+            return;
+        };
+        // Free the ports before the new server takes one.
+        drop(imp.bridge.take());
+        let (server, status, events) = bridge::start(config, worker.clone());
+        imp.bridge.replace(server);
+        self.show_bridge(status);
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                while let Ok(event) = events.recv().await {
+                    match event {
+                        PageEvent::Sign(request, reply) => window.ask_to_sign(*request, reply),
+                        PageEvent::Cancelled => window.cancel_signature(),
+                        PageEvent::Unknown(operation) => window.unknown_operation(&operation),
+                    }
+                }
+            }
+        ));
+    }
+
+    /// The port of the bridge. `None` without a bridge.
+    #[must_use]
+    pub fn bridge_port(&self) -> Option<u16> {
+        self.imp().bridge.borrow().as_ref().map(Bridge::port)
+    }
+
+    pub fn show_bridge(&self, status: BridgeStatus) {
+        self.imp().sign_in_page.show_bridge(status);
+    }
+
+    /// Asks the user to sign. The answer goes to `reply`.
+    pub fn ask_to_sign(&self, request: SignRequest, reply: Box<dyn PageReply>) {
+        signing::start(self, request, reply);
+    }
+
+    /// The page does not wait for the last signature any more.
+    pub fn cancel_signature(&self) {
+        signing::cancel(self);
+    }
+
+    /// The page asked for an operation that Steel does not know.
+    pub fn unknown_operation(&self, operation: &str) {
+        signing::unknown_operation(self, operation);
+    }
+
+    pub(crate) fn signing(&self) -> &Signing {
+        &self.imp().signing
+    }
+
+    pub(crate) fn ask_worker(&self, message: Message) {
+        if let Some(worker) = self.imp().worker.get() {
+            worker.send(message);
+        }
+    }
+
     pub(crate) fn add_toast(&self, toast: adw::Toast) {
         self.imp().toasts.add_toast(toast);
     }
@@ -145,6 +229,35 @@ impl Window {
                 }
             })
             .build();
-        self.add_action_entries([retry, toast, show_view]);
+        let restart_bridge = gio::ActionEntry::builder("restart-bridge")
+            .activate(|window: &Self, _, _| window.restart_bridge())
+            .build();
+        let open_portal = gio::ActionEntry::builder("open-portal")
+            .parameter_type(Some(glib::VariantTy::STRING))
+            .activate(|window: &Self, _, name| {
+                let test_portal = window
+                    .imp()
+                    .bridge_config
+                    .get()
+                    .is_some_and(|config| config.test_portal);
+                let url = name
+                    .and_then(glib::Variant::str)
+                    .and_then(|name| portals::url(name, test_portal));
+                if let Some(url) = url {
+                    portals::open(window, url);
+                }
+            })
+            .build();
+        let eporezi_help = gio::ActionEntry::builder("eporezi-help")
+            .activate(|window: &Self, _, _| portals::eporezi_help().present(Some(window)))
+            .build();
+        self.add_action_entries([
+            retry,
+            toast,
+            show_view,
+            restart_bridge,
+            open_portal,
+            eporezi_help,
+        ]);
     }
 }

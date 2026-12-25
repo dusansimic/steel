@@ -1,5 +1,6 @@
 //! The thread that owns the card. It reads a card one time after the insertion,
-//! or again when the user asks, and then releases it.
+//! or again when the user asks, and then releases it. It also does the card
+//! work of an `ePorezi` signature.
 //!
 //! A read takes some seconds, and the card can leave in that time. So
 //! [`Worker::send`] does not wait for the thread: it changes what is on the
@@ -12,6 +13,7 @@ use std::thread;
 use steel_card::{Card, Error, Monitor, PcscTransport, ReaderEvent, Transport};
 
 use crate::photo::Portrait;
+use crate::signer::{self, CardEvent, Signer};
 use crate::{CardData, Certificates, Failure, Photo, State};
 
 /// One insertion of a card into a reader, or its return to the screen after
@@ -19,6 +21,13 @@ use crate::{CardData, Certificates, Failure, Photo, State};
 /// to a card that came later.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Insertion(u64);
+
+#[cfg(test)]
+impl Insertion {
+    pub(crate) fn of(number: u64) -> Self {
+        Self(number)
+    }
+}
 
 /// A state and the insertion of the card that it is about.
 #[derive(Debug, Clone)]
@@ -33,13 +42,18 @@ pub enum Message {
     /// Read the card. Only after an action of the user, with the insertion of
     /// the state that offered the action.
     Retry(Insertion),
+    /// The `ePorezi` bridge or the PIN dialog needs the card.
+    Sign(signer::Request),
 }
 
-/// One read for the thread.
+/// One piece of card work for the thread.
 #[derive(Debug)]
-struct Job {
-    reader: String,
-    insertion: Insertion,
+enum Job {
+    Read {
+        reader: String,
+        insertion: Insertion,
+    },
+    Sign(signer::Request),
 }
 
 /// What is in the readers and on the screen. Each thread uses it behind a lock,
@@ -48,8 +62,17 @@ struct Job {
 struct Board {
     /// The readers with a card, the newest last. The last one is on the screen.
     cards: Vec<(String, Insertion)>,
+    /// The readers that had a card when the service stopped, until the service
+    /// runs again and tells what is in them.
+    lost: Vec<String>,
     insertions: u64,
     updates: async_channel::Sender<Update>,
+    /// The PIN dialog that waits, and the card that it is about.
+    watch: Option<(Insertion, async_channel::Sender<CardEvent>)>,
+    /// The readers with a card that did not reset. The sender is dropped when
+    /// the card leaves, and that ends the warning. A message tells that the
+    /// service stopped, so nobody sees the card leave now.
+    unreset: Vec<(String, async_channel::Sender<()>)>,
 }
 
 impl Board {
@@ -73,15 +96,65 @@ impl Board {
         current
     }
 
-    /// Returns the card to read now, if there is one.
+    /// Tells the PIN dialog when its card is not on the screen any more.
+    fn watch(&mut self, insertion: Insertion, events: async_channel::Sender<CardEvent>) {
+        self.watch = Some((insertion, events));
+        self.check_watch();
+    }
+
+    /// Ok while the card of `insertion` is on the screen.
+    fn check(&self, insertion: Insertion) -> Result<(), Error> {
+        if insertion == self.current() {
+            Ok(())
+        } else if self.cards.iter().any(|card| card.1 == insertion) {
+            Err(Error::AnotherCard)
+        } else {
+            Err(Error::CardRemoved)
+        }
+    }
+
+    fn check_watch(&mut self) {
+        if let Some((watched, events)) = self.watch.take() {
+            match self.check(watched) {
+                Ok(()) => self.watch = Some((watched, events)),
+                Err(error) => {
+                    let _ = events.try_send(CardEvent::Left(error));
+                }
+            }
+        }
+    }
+
+    fn hold(&mut self, reader: &str, unreset: async_channel::Sender<()>) {
+        let lost = self.lost.iter().any(|name| name == reader);
+        if lost {
+            let _ = unreset.try_send(());
+        }
+        if lost || self.cards.iter().any(|(name, _)| name == reader) {
+            self.unreset.push((reader.to_owned(), unreset));
+        }
+    }
+
+    /// The card of `reader` left it, or of all readers with `None`.
+    fn left(&mut self, reader: Option<&str>) {
+        let stays = |name: &String| reader.is_some_and(|reader| name != reader);
+        self.unreset.retain(|(name, _)| stays(name));
+        self.lost.retain(stays);
+    }
+
+    /// Returns the card work to do now, if there is some.
     fn apply(&mut self, message: Message) -> Option<Job> {
-        match message {
+        let job = match message {
             Message::Reader(ReaderEvent::ServiceUnavailable) => {
-                self.cards.clear();
+                // The card can still be in its reader, with its login.
+                for (_, unreset) in &self.unreset {
+                    let _ = unreset.try_send(());
+                }
+                self.lost = self.cards.drain(..).map(|(name, _)| name).collect();
                 self.show(State::ServiceUnavailable);
                 None
             }
             Message::Reader(ReaderEvent::NoReader) => {
+                self.left(None);
                 self.cards.clear();
                 self.show(State::NoReader);
                 None
@@ -89,10 +162,14 @@ impl Board {
             Message::Reader(
                 ReaderEvent::NoCard { reader } | ReaderEvent::CardRemoved { reader },
             ) => {
+                self.left(Some(&reader));
                 self.remove(reader);
                 None
             }
+            // After a stop of the service, this can be the card from before. A
+            // new card comes after `CardRemoved`.
             Message::Reader(ReaderEvent::CardInserted { reader }) => {
+                self.lost.retain(|name| *name != reader);
                 self.cards.retain(|(name, _)| *name != reader);
                 self.insertions += 1;
                 self.cards.push((reader, Insertion(self.insertions)));
@@ -100,7 +177,22 @@ impl Board {
             }
             Message::Retry(insertion) if insertion == self.current() => self.read_shown(),
             Message::Retry(_) => None,
-        }
+            // The PIN of a card that left is dropped here.
+            Message::Sign(signer::Request::Sign(sign)) => {
+                // The user has decided, so nothing waits for the card now.
+                self.watch = None;
+                match self.check(sign.insertion) {
+                    Ok(()) => Some(Job::Sign(signer::Request::Sign(sign))),
+                    Err(error) => {
+                        sign.refuse(error);
+                        None
+                    }
+                }
+            }
+            Message::Sign(request) => Some(Job::Sign(request)),
+        };
+        self.check_watch();
+        job
     }
 
     fn remove(&mut self, reader: String) {
@@ -123,12 +215,47 @@ impl Board {
     fn read_shown(&self) -> Option<Job> {
         let (reader, insertion) = self.cards.last()?.clone();
         self.show(State::Reading);
-        Some(Job { reader, insertion })
+        Some(Job::Read { reader, insertion })
     }
 }
 
 fn lock(board: &Mutex<Board>) -> MutexGuard<'_, Board> {
     board.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the thread of the card asks the board.
+pub trait Screen {
+    /// The insertion of the card on the screen.
+    fn current(&self) -> Insertion;
+
+    /// Ok while the card of `insertion` is on the screen. Else the error says
+    /// if the card is gone or another one is there.
+    fn check(&self, insertion: Insertion) -> Result<(), Error>;
+
+    /// Sends [`CardEvent::Left`] when the card of `insertion` leaves the
+    /// screen, or at once if it is not there.
+    fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>);
+
+    /// Keeps `unreset` as long as the card stays in `reader`.
+    fn hold(&self, reader: &str, unreset: async_channel::Sender<()>);
+}
+
+impl Screen for Mutex<Board> {
+    fn current(&self) -> Insertion {
+        lock(self).current()
+    }
+
+    fn check(&self, insertion: Insertion) -> Result<(), Error> {
+        lock(self).check(insertion)
+    }
+
+    fn watch(&self, insertion: Insertion, events: async_channel::Sender<CardEvent>) {
+        lock(self).watch(insertion, events);
+    }
+
+    fn hold(&self, reader: &str, unreset: async_channel::Sender<()>) {
+        lock(self).hold(reader, unreset);
+    }
 }
 
 /// The connection to a worker thread.
@@ -175,8 +302,11 @@ pub fn spawn<T: Transport>(
     let (updates, states) = async_channel::unbounded();
     let board = Arc::new(Mutex::new(Board {
         cards: Vec::new(),
+        lost: Vec::new(),
         insertions: 0,
         updates,
+        watch: None,
+        unreset: Vec::new(),
     }));
     let shared = Arc::clone(&board);
     thread::spawn(move || run(&queue, connect, &shared));
@@ -192,13 +322,20 @@ fn run<T: Transport>(
     mut connect: impl FnMut(&str) -> Result<T, Error>,
     board: &Mutex<Board>,
 ) {
+    let mut signer = Signer::default();
     for job in queue {
-        // The card can leave before its turn.
-        if lock(board).current() != job.insertion {
-            continue;
+        match job {
+            Job::Read { reader, insertion } => {
+                // The card can leave before its turn.
+                if board.current() != insertion {
+                    continue;
+                }
+                let publish = |state| lock(board).publish(insertion, state);
+                let certificates = read(&reader, &mut connect, &publish);
+                signer.remember(insertion, reader, certificates);
+            }
+            Job::Sign(request) => signer.handle(request, board, &mut connect),
         }
-        let publish = |state| lock(board).publish(job.insertion, state);
-        read(&job.reader, &mut connect, &publish);
     }
 }
 
@@ -206,19 +343,20 @@ fn read<T: Transport>(
     reader: &str,
     connect: &mut impl FnMut(&str) -> Result<T, Error>,
     publish: &impl Fn(State) -> bool,
-) {
+) -> Certificates {
     let mut atr = Vec::new();
     let result = connect(reader).and_then(|mut transport| {
         atr = transport.atr()?;
         read_card(Card::new(transport), publish)
     });
-    if let Err(error) = result {
+    result.unwrap_or_else(|error| {
         let state = failure(error, reader, atr);
         let name = state.name();
         if publish(state) {
             gtk::glib::g_message!("steel", "read failed: {name}");
         }
-    }
+        Certificates::Unreadable
+    })
 }
 
 /// Reads all data and drops the connection, so that other programs can use
@@ -226,14 +364,14 @@ fn read<T: Transport>(
 fn read_card<T: Transport>(
     mut card: Card<T>,
     publish: &impl Fn(State) -> bool,
-) -> Result<(), Error> {
+) -> Result<Certificates, Error> {
     let mut data = CardData {
         identity: Arc::new(card.read_identity()?),
         photo: Photo::Pending,
         certificates: Certificates::Pending,
     };
     if !publish(State::Card(data.clone())) {
-        return Ok(());
+        return Ok(Certificates::Pending);
     }
 
     data.photo = match card.read_photo() {
@@ -246,7 +384,7 @@ fn read_card<T: Transport>(
         Err(error) => return Err(error),
     };
     if !publish(State::Card(data.clone())) {
-        return Ok(());
+        return Ok(Certificates::Pending);
     }
 
     data.certificates = match card.certificates() {
@@ -259,8 +397,9 @@ fn read_card<T: Transport>(
         Err(Error::Malformed(_) | Error::Status { .. }) => Certificates::Unreadable,
         Err(error) => return Err(error),
     };
+    let certificates = data.certificates.clone();
     publish(State::Card(data));
-    Ok(())
+    Ok(certificates)
 }
 
 fn failure(error: Error, reader: &str, atr: Vec<u8>) -> State {
@@ -289,10 +428,13 @@ mod tests {
     use std::sync::mpsc::SyncSender;
     use std::sync::{Arc, Mutex};
 
-    use steel_card::{Channel, DocumentKind, End};
-    use steel_virtual_card::{Scenario, VirtualCard};
+    use steel_bridge::Answer;
+    use steel_card::{Channel, DocumentKind, End, LastAttempt, Pin, Role};
+    use steel_virtual_card::{PIN, Scenario, VirtualCard};
 
     use super::*;
+    use crate::bridge::PageReply;
+    use crate::signer::{PinGate, SignJob};
 
     const A: &str = "A";
     const B: &str = "B";
@@ -560,6 +702,130 @@ mod tests {
         assert_eq!(*gate.connected.lock().unwrap(), [A, A, B]);
     }
 
+    /// The answers to a page that waits.
+    struct Page(Sender<Answer>);
+
+    impl PageReply for Page {
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+
+        fn send(self: Box<Self>, answer: Answer) {
+            self.0.send(answer).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_replacement_card_gets_no_pin_of_the_old_dialog() {
+        let card = Arc::new(Mutex::new(VirtualCard::new(
+            DocumentKind::IdentityCard,
+            Scenario::Normal,
+        )));
+        let shared = Arc::clone(&card);
+        let worker = spawn(move |_| Ok(Shared(Arc::clone(&shared))));
+        worker.send(inserted(A));
+        let certificates = last_card(&until_read(&worker)).certificates.clone();
+        let Certificates::Read { list, .. } = certificates else {
+            panic!("no certificates");
+        };
+        let certificate = list
+            .iter()
+            .find(|c| c.role == Role::Signature)
+            .expect("a signature certificate")
+            .der
+            .clone();
+
+        // The dialog opens for this card.
+        let (events, dialog) = async_channel::unbounded();
+        worker.send(Message::Sign(signer::Request::Attempts {
+            reader: A.into(),
+            certificate: certificate.clone(),
+            events,
+        }));
+        let Ok(CardEvent::Attempts(insertion, Ok(3))) = dialog.recv_blocking() else {
+            panic!("no attempts");
+        };
+
+        worker.send(removed(A));
+        assert!(matches!(
+            dialog.recv_blocking(),
+            Ok(CardEvent::Left(Error::CardRemoved))
+        ));
+        worker.send(inserted(A));
+        until_read(&worker);
+
+        let (answer, answered) = mpsc::channel();
+        let (done, outcome) = async_channel::bounded(1);
+        worker.send(Message::Sign(signer::Request::Sign(Box::new(SignJob {
+            insertion,
+            certificate,
+            digest: [7; 32],
+            pin: Pin::new(PIN).unwrap(),
+            last: LastAttempt::Refuse,
+            reply: Box::new(Page(answer)),
+            gate: PinGate::default(),
+            done,
+            unreset: async_channel::bounded(1).0,
+        }))));
+        assert_eq!(answered.recv().unwrap(), Answer::Failed);
+        assert!(matches!(
+            outcome.recv_blocking().unwrap().result,
+            Err(Error::CardRemoved)
+        ));
+        let card = card.lock().unwrap();
+        assert!(card.received().iter().all(|command| !command.carries_pin()));
+    }
+
+    #[test]
+    fn the_board_tells_a_removed_card_from_a_hidden_one() {
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
+        let first = until_read(&worker)[0].insertion;
+        assert!(worker.board.check(first).is_ok());
+        worker.send(inserted(B));
+        assert!(matches!(worker.board.check(first), Err(Error::AnotherCard)));
+        worker.send(removed(A));
+        assert!(matches!(worker.board.check(first), Err(Error::CardRemoved)));
+    }
+
+    #[test]
+    fn a_warning_ends_when_its_card_leaves_the_reader() {
+        let worker = spawn(of(Scenario::NoCertificates));
+        worker.send(inserted(A));
+        until_read(&worker);
+        let held = |reader| {
+            let (unreset, left) = async_channel::bounded::<()>(1);
+            worker.board.hold(reader, unreset);
+            left
+        };
+        // A card in another reader changes nothing.
+        let left = held(A);
+        worker.send(inserted(B));
+        worker.send(removed(B));
+        assert!(!left.is_closed());
+        // The service stops and starts again, with the same card in the reader.
+        worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
+        assert_eq!(left.try_recv(), Ok(()));
+        // The reset fails because the service stopped.
+        let late = held(A);
+        assert_eq!(late.try_recv(), Ok(()));
+        assert!(held(B).is_closed());
+        worker.send(inserted(A));
+        assert!(!left.is_closed() && !late.is_closed());
+        worker.send(removed(A));
+        assert!(left.is_closed() && late.is_closed());
+        // The reader leaves while the service does not run.
+        worker.send(inserted(A));
+        worker.send(Message::Reader(ReaderEvent::ServiceUnavailable));
+        let left = held(A);
+        worker.send(inserted(B));
+        assert!(!left.is_closed());
+        worker.send(removed(A));
+        assert!(left.is_closed());
+        // The card left before the warning.
+        assert!(held(A).is_closed());
+    }
+
     #[test]
     fn reads_again_only_on_retry() {
         let connects = Arc::new(Mutex::new(0));
@@ -635,10 +901,14 @@ mod tests {
         let (updates, states) = async_channel::unbounded();
         let mut board = Board {
             cards: Vec::new(),
+            lost: Vec::new(),
             insertions: 0,
             updates,
+            watch: None,
+            unreset: Vec::new(),
         };
-        let old = board.apply(inserted(A)).unwrap().insertion;
+        board.apply(inserted(A));
+        let old = board.current();
         board.apply(inserted(B));
         board.apply(removed(B));
         // The thread asks both questions: one before a read that was in the

@@ -21,6 +21,9 @@ use steel_virtual_card::{Scenario, VirtualCard};
 
 const READER: &str = "ACS ACR39U";
 
+#[path = "gui/sign.rs"]
+mod sign;
+
 type Test = (&'static str, fn(&adw::Application));
 
 const TESTS: &[Test] = &[
@@ -77,7 +80,8 @@ fn main() {
 
     let filter = std::env::args().nth(1).unwrap_or_default();
     let language = language();
-    for (name, test) in TESTS.iter().filter(|(name, _)| name.contains(&filter)) {
+    let tests = TESTS.iter().chain(sign::TESTS);
+    for (name, test) in tests.filter(|(name, _)| name.contains(&filter)) {
         test(&application);
         println!("test {name} [{language}] ... ok");
         for window in application.windows() {
@@ -965,7 +969,13 @@ fn save_with_the_file_dialog(application: &adw::Application) {
         .map(|entry| entry.expect("an entry").file_name())
         .collect();
     assert_eq!(names.len(), 1, "a temporary file stays");
-    assert!(button(&window, "Open").is_mapped());
+    // The ePorezi row of the hidden page has a button with this name too.
+    let open = translated("Open");
+    assert!(
+        all::<gtk::Button>(&window)
+            .iter()
+            .any(|button| button.is_mapped() && button.label().is_some_and(|l| l == open))
+    );
     screenshot_of(&window, "card-pdf-saved");
     // Only the test has the data now.
     drop(data);

@@ -711,6 +711,7 @@ dependencies = [
  "glib-sys",
  "gobject-sys",
  "libc",
+ "log",
  "memchr",
  "smallvec",
 ]
@@ -1589,12 +1590,15 @@ dependencies = [
  "glib",
  "gtk4",
  "libadwaita",
+ "log",
  "pangocairo",
  "pcsc",
  "rustix",
+ "steel-bridge",
  "steel-card",
  "steel-virtual-card",
  "time",
+ "tungstenite",
  "zune-jpeg",
 ]
 

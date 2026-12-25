@@ -12,3 +12,9 @@ card-picture spinner {
 row.command .subtitle {
   font-family: monospace;
 }
+
+.unknown-warning {
+  background-color: color-mix(in srgb, var(--warning-bg-color) 30%, transparent);
+  border-radius: 12px;
+  padding: 12px;
+}

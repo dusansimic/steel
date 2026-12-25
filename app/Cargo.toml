@@ -14,11 +14,14 @@ demo = ["dep:steel-virtual-card"]
 adw.workspace = true
 async-channel.workspace = true
 gettext-rs.workspace = true
-glib.workspace = true
+# `log`: the warnings of the bridge go to the log of GLib.
+glib = { workspace = true, features = ["log"] }
 gtk.workspace = true
+log.workspace = true
 pangocairo.workspace = true
 pcsc.workspace = true
 rustix.workspace = true
+steel-bridge.workspace = true
 steel-card.workspace = true
 steel-virtual-card = { workspace = true, optional = true }
 time.workspace = true
@@ -26,6 +29,7 @@ zune-jpeg.workspace = true
 
 [dev-dependencies]
 steel-virtual-card.workspace = true
+tungstenite.workspace = true
 
 # It needs a display, so `cargo test` does not run it: `mise run test:gui`.
 [[test]]

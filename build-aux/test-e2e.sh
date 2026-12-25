@@ -19,4 +19,4 @@ env LANG=en_US.UTF-8 LANGUAGE=en \
     GDK_BACKEND=x11 GSK_RENDERER=cairo ADW_DISABLE_PORTAL=1 GDK_DEBUG=no-portals \
     dbus-run-session -- \
     xvfb-run -a -s "-screen 0 480x720x24" \
-    python3 -m pytest -p no:cacheprovider --assert=plain -v tests/e2e "$@"
+    /opt/playwright/bin/python -m pytest -p no:cacheprovider --assert=plain -v tests/e2e "$@"
