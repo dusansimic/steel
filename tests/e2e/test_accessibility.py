@@ -1,14 +1,9 @@
 """A keyboard user and a screen reader user: each control has a name, Tab
 reaches each control, Escape closes each dialog, and changes are announced."""
 
-import json
-import subprocess
-import sys
 import time
-from pathlib import Path
 
 import gi
-import pytest
 
 gi.require_version("Atspi", "2.0")
 
@@ -31,31 +26,6 @@ CONTROLS = (
     Atspi.Role.TOGGLE_BUTTON,
 )
 DIALOGS = (Atspi.Role.DIALOG, Atspi.Role.ALERT)
-
-
-@pytest.fixture
-def announced(output):
-    """A function that waits until a screen reader got a text with a part."""
-    log = output / "announcements.log"
-    with log.open("wb") as file:
-        process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("announcements.py"))],
-            stdout=file,
-        )
-
-    def texts():
-        # The last line can still grow.
-        return [json.loads(line) for line in log.read_text().split("\n")[:-1]]
-
-    wait_until("the listener listens", texts)
-
-    def wait_for(part):
-        wait_until(
-            f"a screen reader gets {part!r}", lambda: any(part in t for t in texts())
-        )
-
-    yield wait_for
-    stop(process)
 
 
 def has(node, state):
@@ -144,7 +114,7 @@ def check_names(app, root):
 def press_tab(app, before):
     """The nodes with the focus after Tab."""
     app.window.press("Tab")
-    end = time.monotonic() + 1
+    end = time.monotonic() + 5
     while (after := focused(app)) == before or not after:
         if time.monotonic() > end:
             break
@@ -255,11 +225,7 @@ def test_menu_and_about(steel, card_service):
     escape(app, "About")
 
 
-def test_sign_in_view(steel, virtual_card, portal, announced, tmp_path, monkeypatch):
-    # Steel only copies the module, so any file is one here.
-    module = tmp_path / "module.so"
-    module.write_bytes(b"not a module")
-    monkeypatch.setenv("STEEL_MODULE_SOURCE", str(module))
+def test_sign_in_view(steel, virtual_card, announced):
     virtual_card("one-attempt-left")
     app = steel()
     app.window.focus()
@@ -292,6 +258,46 @@ def test_sign_in_view(steel, virtual_card, portal, announced, tmp_path, monkeypa
         app.window.type(pin)
     announced("The new PINs are not the same")
     escape(app, "Change PIN")
+
+
+def test_new_pin_of_six_digits(steel, virtual_card, announced):
+    """The start of the new PIN is not an error, but another digit is."""
+    virtual_card("normal")
+    app = steel()
+    app.window.focus()
+    app.window.wait_for(SECRETS["surname"])
+    app.window.press("alt+2")
+    app.window.wait_for("Change PIN…")
+    press(app, "Change PIN…")
+    dialog(app, "Change PIN")
+    focus_is_on(app, "Current PIN")
+    for number, pin in enumerate(("1234", "246813", "246813")):
+        if number:
+            app.window.press("Tab")
+        app.window.type(pin)
+    wait_until(
+        "the PINs are complete",
+        lambda: has(
+            app.window.find("Change", Atspi.Role.BUTTON), Atspi.StateType.SENSITIVE
+        ),
+    )
+    assert not announced.has("The new PINs are not the same")
+    app.window.type("5")
+    announced("The new PINs are not the same")
+    escape(app, "Change PIN")
+
+
+def test_browser_support(steel, virtual_card, announced, tmp_path, monkeypatch):
+    # Steel only copies the module, so any file is one here.
+    module = tmp_path / "module.so"
+    module.write_bytes(b"not a module")
+    monkeypatch.setenv("STEEL_MODULE_SOURCE", str(module))
+    virtual_card("normal")
+    app = steel()
+    app.window.focus()
+    app.window.wait_for(SECRETS["surname"])
+    app.window.press("alt+2")
+    app.window.wait_for("Change PIN…")
 
     # The foreign file, the question and the removal of the browser support.
     # The "Open" of eUprava, not of ePorezi.

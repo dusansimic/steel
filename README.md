@@ -80,4 +80,4 @@ BSD 2-Clause. See [LICENSE](LICENSE).
 [THIRD_PARTY.md](THIRD_PARTY.md) names the projects that Steel has code or
 knowledge from. [data/licences.txt](data/licences.txt) has the notices of all
 code of other people in the program. Steel installs both files, and About Steel
-shows the notices.
+shows the notices. The Flatpak also has the PCSC lite library, with its notice.

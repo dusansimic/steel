@@ -77,6 +77,10 @@ Do not start this part when the Sign In view shows a warning about PIN attempts.
 Close the browser first. Know your PIN, and select a test PIN that you can
 remember.
 
+The Sign In view shows no warning when Steel does not know the number of
+attempts. So read the "Change PIN" dialog before you type: it must say "3
+attempts left before the card locks". If it says something else, cancel and stop.
+
 - [ ] Open "Change PIN…". Type the current PIN, the test PIN, and a different
       PIN in the third field. "Change" stays off. Cancel the dialog.
 - [ ] Change the PIN to the test PIN. Steel shows "PIN changed".

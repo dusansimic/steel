@@ -78,14 +78,14 @@ def crate_sections():
         directory = Path(package["manifest_path"]).parent
         files = sorted(
             path
-            for path in directory.iterdir()
+            for path in directory.rglob("*")
             if path.is_file() and LICENCE_FILE.match(path.name)
         )
         for path in files:
             text = clean(path.read_text(encoding="utf-8", errors="replace"))
             words = " ".join(text.split()).replace("https://", "http://")
             _, users = texts.setdefault(words, (text, []))
-            users.append(f"{name} {version} ({path.name})")
+            users.append(f"{name} {version} ({path.relative_to(directory)})")
         if not files:
             without_file.append((name, version, package))
     for text, users in texts.values():
@@ -122,7 +122,8 @@ def standard_library_section():
         "The Rust standard library",
         "Copyright (c) The Rust Project Developers and the authors of the crates\n"
         "in the library. Steel uses it under the Apache License 2.0. Parts of it\n"
-        "are under the LLVM exception and the Unicode License.",
+        "are under the LLVM exception and the Unicode License. The memchr crate in\n"
+        "it is under the MIT License, with the notice of memchr below.",
         "Crates: " + ", ".join(names),
         rust_licence("Apache-2.0"),
         rust_licence("LLVM-exception"),
@@ -138,7 +139,10 @@ def file_section(title, pattern):
 def notices():
     header = (
         "Steel contains software of other projects. This file has their notices.\n"
-        "`mise run licences` makes it. Do not edit it."
+        "`mise run licences` makes it. Do not edit it.\n"
+        "\n"
+        "The Flatpak also has the PCSC lite library. Its notice is in\n"
+        "/app/share/licenses/me.dusansimic.Steel/pcsc-lite."
     )
     parts = [
         header,

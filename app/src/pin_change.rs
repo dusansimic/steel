@@ -2,7 +2,7 @@
 //! shows the dialogs and the worker does the card work. Each check of the PINs
 //! is done before the card sees one of them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -314,11 +314,14 @@ impl Form {
         dialog.set_focus(Some(&entries[0]));
 
         let form = Self { dialog, entries };
+        // A screen reader gets an error one time.
+        let told = Rc::new(Cell::new(false));
         for entry in &form.entries {
             // Weak: the dialog owns the entries, and they own the closure.
             let entries = form.entries.each_ref().map(gtk::Entry::downgrade);
             let dialog = form.dialog.downgrade();
             let message = message.clone();
+            let told = Rc::clone(&told);
             entry.connect_changed(move |_| {
                 let [Some(current), Some(new), Some(again)] =
                     entries.each_ref().map(glib::WeakRef::upgrade)
@@ -327,10 +330,15 @@ impl Form {
                 };
                 let problem = check(&current.text(), &new.text(), &again.text()).err();
                 let (text, style) = problem.unwrap_or(Problem::Incomplete).message();
-                // The other messages only explain why the button is off.
-                if style == "error" && message.label() != text {
+                // The other messages only explain why the button is off. A
+                // part of the new PIN is not an error while the user types.
+                let typing = again.text().len() < new.text().len()
+                    && new.text().starts_with(again.text().as_str());
+                let error = style == "error" && !typing;
+                if error && (!told.get() || message.label() != text) {
                     message.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
                 }
+                told.set(error);
                 message.set_label(&text);
                 message.set_css_classes(&[style]);
                 if let Some(dialog) = dialog.upgrade() {

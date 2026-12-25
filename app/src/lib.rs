@@ -48,6 +48,10 @@ pub use sheet::Sheet;
 pub use state::{CardData, Certificates, Failure, Photo, State};
 pub use window::Window;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gtk::glib;
 use gtk::prelude::*;
 
 /// Tells a screen reader `text`. GTK drops an announcement of a widget that is
@@ -57,9 +61,28 @@ fn announce(
     text: &str,
     priority: gtk::AccessibleAnnouncementPriority,
 ) {
-    if let Some(window) = widget.root() {
-        window.upcast_ref::<gtk::Widget>().announce(text, priority);
+    let Some(window) = widget.root() else {
+        return;
+    };
+    if window.is_mapped() {
+        window.announce(text, priority);
+        return;
     }
+    // A change before the window shows, such as a busy port at the start.
+    let handler = Rc::new(Cell::new(None));
+    let once = Rc::clone(&handler);
+    let text = text.to_owned();
+    handler.set(Some(window.connect_map(move |window| {
+        if let Some(handler) = once.take() {
+            window.disconnect(handler);
+            let text = text.clone();
+            glib::idle_add_local_once(glib::clone!(
+                #[weak]
+                window,
+                move || window.announce(&text, priority)
+            ));
+        }
+    })));
 }
 
 /// False when the user asks for less motion.
