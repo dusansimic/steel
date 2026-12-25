@@ -1,0 +1,22 @@
+# The mise tasks. They run in the development container.
+
+[setup]
+description = "Get or build the development container"
+run = "build-aux/in-container.sh --setup"
+
+[lint]
+description = "Check the format, the code, the dependencies and the workflows"
+run = "build-aux/in-container.sh build-aux/lint.sh"
+
+[test]
+description = "Run the unit and integration tests with coverage"
+run = "build-aux/in-container.sh build-aux/test.sh"
+
+[ci]
+description = "Run all checks that GitHub runs"
+run = [{ task = "lint" }, { task = "test" }]
+
+[shell]
+description = "Open a shell in the development container"
+run = "build-aux/in-container.sh bash"
+interactive = true

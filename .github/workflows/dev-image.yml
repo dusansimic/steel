@@ -1,0 +1,83 @@
+# Builds the development container and puts it in ghcr.io. The tag is a hash of
+# the inputs, so CI builds an image only when they change.
+# Called by ci.yml and dev-image-weekly.yml.
+name: Development image
+
+on:
+  workflow_call:
+    inputs:
+      force:
+        description: Build the image also when its tag exists
+        type: boolean
+        default: false
+    outputs:
+      image:
+        description: Image reference with its digest
+        value: ${{ jobs.image.outputs.image }}
+
+# No permissions here on purpose: the job gets the permissions of the caller,
+# which must give "packages: write". A pull request from a fork has only read
+# access, and a request for more in this file can stop the workflow at start.
+jobs:
+  image: # zizmor: ignore[excessive-permissions] each caller sets the permissions
+    name: Development image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.reference.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Calculate the image name
+        id: name
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          repository="ghcr.io/${OWNER,,}/steel-dev"
+          tag=$(build-aux/image-tag.sh)
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "tagged=$repository:$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Look for the image
+        id: look
+        env:
+          TAGGED: ${{ steps.name.outputs.tagged }}
+          FORCE: ${{ inputs.force }}
+          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          exists=false
+          if [[ $FORCE != true ]] && docker manifest inspect "$TAGGED" > /dev/null; then
+            exists=true
+          elif [[ $FROM_FORK == true ]]; then
+            echo "::error::$TAGGED does not exist. A fork cannot publish it. A maintainer must run CI from a branch of this repository."
+            exit 1
+          fi
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.look.outputs.exists != 'true'
+        with:
+          context: .
+          file: build-aux/Containerfile
+          pull: true
+          push: true
+          tags: ${{ steps.name.outputs.tagged }}
+          secrets: |
+            github_token=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Give the image reference
+        id: reference
+        env:
+          REPOSITORY: ${{ steps.name.outputs.repository }}
+          TAGGED: ${{ steps.name.outputs.tagged }}
+        run: |
+          digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$TAGGED")
+          echo "image=$REPOSITORY@$digest" >> "$GITHUB_OUTPUT"

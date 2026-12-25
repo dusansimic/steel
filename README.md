@@ -11,6 +11,17 @@ or the Tax Administration.
 
 **Status:** in development. There is no release yet.
 
+## Development
+
+You need [mise](https://mise.jdx.dev) and podman or docker.
+
+```sh
+mise trust
+mise run ci
+```
+
+See [docs/development.md](docs/development.md).
+
 ## Licence
 
 BSD 2-Clause. See [LICENSE](LICENSE).
