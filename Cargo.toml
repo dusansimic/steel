@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "BSD-2-Clause"
+repository = "https://github.com/dusansimic/steel"
+
+[workspace.dependencies]
+flate2 = "1.1.11"
+getrandom = { version = "0.4.4", features = ["sys_rng"] }
+pcsc = "2.9.0"
+proptest = "1.12.0"
+rcgen = { version = "0.14.12", default-features = false }
+rsa = { version = "0.10.0", features = ["hazmat", "pkcs1v15"] }
+sha2 = { version = "0.11.3", features = ["oid"] }
+steel-card = { path = "crates/steel-card" }
+thiserror = "2.0.24"
+time = "0.3.55"
+x509-parser = "0.18.1"
+zeroize = "1.9.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+# `assert_eq!` prints both values on a failure. Tests use `assert!` for names,
+# the JMBG and PINs, so that these do not get into a test log.
+assert_is_empty = "allow"
+manual_assert_eq = "allow"
+
+# Tests generate RSA-2048 keys. Without optimization this takes many seconds.
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
+opt-level = 3

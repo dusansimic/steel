@@ -1,0 +1,23 @@
+[package]
+name = "steel-virtual-card"
+description = "Simulated Serbian eID card for tests and demo mode."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2.workspace = true
+getrandom.workspace = true
+rcgen.workspace = true
+rsa.workspace = true
+sha2.workspace = true
+steel-card.workspace = true
+time.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+x509-parser.workspace = true
+
+[lints]
+workspace = true

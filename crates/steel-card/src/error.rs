@@ -1,0 +1,68 @@
+use std::fmt::Write as _;
+
+/// All errors of the crate. No variant contains personal data.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the smart card service does not run")]
+    ServiceUnavailable,
+    #[error("no card reader")]
+    NoReader,
+    #[error("no card in the reader")]
+    NoCard,
+    #[error("the card was removed")]
+    CardRemoved,
+    #[error("another program reset the card")]
+    CardReset,
+    #[error("the card is not recognised (ATR {})", hex(.atr))]
+    NotRecognised { atr: Vec<u8> },
+    #[error("a PIN has 4 to 8 digits")]
+    PinFormat,
+    #[error("wrong PIN, attempts left: {attempts_left}")]
+    WrongPin { attempts_left: u8 },
+    #[error("the PIN is locked")]
+    Locked,
+    #[error("one PIN attempt is left and the user did not confirm it")]
+    LastAttempt,
+    #[error("malformed data on the card: {0}")]
+    Malformed(&'static str),
+    #[error("the card answered {status:04X} to {command}")]
+    Status { command: &'static str, status: u16 },
+    #[error("smart card error: {0}")]
+    Pcsc(pcsc::Error),
+}
+
+impl From<pcsc::Error> for Error {
+    fn from(error: pcsc::Error) -> Self {
+        use pcsc::Error as Pcsc;
+        match error {
+            Pcsc::NoService | Pcsc::ServiceStopped => Self::ServiceUnavailable,
+            Pcsc::NoReadersAvailable | Pcsc::UnknownReader => Self::NoReader,
+            Pcsc::NoSmartcard => Self::NoCard,
+            Pcsc::RemovedCard | Pcsc::ReaderUnavailable => Self::CardRemoved,
+            Pcsc::ResetCard => Self::CardReset,
+            // A card that does not answer, for example one inserted the wrong way.
+            Pcsc::UnresponsiveCard => Self::NotRecognised { atr: Vec::new() },
+            other => Self::Pcsc(other),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02X}");
+        text
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn not_recognised_shows_the_atr() {
+        let error = Error::NotRecognised {
+            atr: vec![0x3B, 0x0F],
+        };
+        assert_eq!(error.to_string(), "the card is not recognised (ATR 3B0F)");
+    }
+}

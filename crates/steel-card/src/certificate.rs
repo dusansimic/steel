@@ -1,0 +1,146 @@
+use std::fmt;
+use std::io::Read;
+
+use flate2::read::ZlibDecoder;
+use time::{Date, OffsetDateTime};
+use x509_parser::prelude::{FromDer, X509Certificate};
+
+use crate::{Error, Validity};
+
+/// The files of the card application that can hold a certificate.
+pub(crate) const FILES: [[u8; 2]; 2] = [[0x71, 0x02], [0x71, 0x03]];
+
+/// A certificate of this card has about 2 KiB.
+const MAX_SIZE: u64 = 16 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Login to a web site.
+    Authentication,
+    /// Qualified signature (key usage "non-repudiation").
+    Signature,
+}
+
+/// The identifier of a private key on the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyId(pub [u8; 2]);
+
+#[derive(Clone)]
+pub struct Certificate {
+    pub der: Vec<u8>,
+    pub role: Role,
+    /// The common name of the subject.
+    pub common_name: String,
+    pub not_before: OffsetDateTime,
+    pub not_after: OffsetDateTime,
+    /// `None` when the card has no private key for this certificate.
+    pub key: Option<KeyId>,
+}
+
+/// The common name is the name of a person.
+impl fmt::Debug for Certificate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Certificate")
+            .field("role", &self.role)
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Certificate {
+    #[must_use]
+    pub fn validity(&self, today: Date) -> Validity {
+        Validity::on(today, self.not_after.date())
+    }
+
+    pub(crate) fn parse(der: Vec<u8>, key: Option<KeyId>) -> Result<Self, Error> {
+        let damaged = Error::Malformed("damaged certificate");
+        let Ok((_, parsed)) = X509Certificate::from_der(&der) else {
+            return Err(damaged);
+        };
+        let Ok(usage) = parsed.key_usage() else {
+            return Err(damaged);
+        };
+        let role = if usage.is_some_and(|usage| usage.value.non_repudiation()) {
+            Role::Signature
+        } else {
+            Role::Authentication
+        };
+        let common_name = parsed
+            .subject()
+            .iter_common_name()
+            .next()
+            .and_then(|name| name.as_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let not_before = parsed.validity().not_before.to_datetime();
+        let not_after = parsed.validity().not_after.to_datetime();
+        Ok(Self {
+            der,
+            role,
+            common_name,
+            not_before,
+            not_after,
+            key,
+        })
+    }
+}
+
+/// `content` is a certificate file without its 2 byte length: 4 bytes of
+/// header and then a zlib stream.
+pub(crate) fn decompress(content: &[u8]) -> Result<Vec<u8>, Error> {
+    let damaged = Error::Malformed("damaged certificate file");
+    let Some(compressed) = content.get(4..) else {
+        return Err(damaged);
+    };
+    let mut der = Vec::new();
+    let read = ZlibDecoder::new(compressed)
+        .take(MAX_SIZE + 1)
+        .read_to_end(&mut der);
+    match read {
+        Ok(_) if der.len() as u64 <= MAX_SIZE => Ok(der),
+        _ => Err(damaged),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn file(data: &[u8]) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(vec![1, 0, 0, 0], Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn decompressed_size_has_a_limit() {
+        let largest = vec![0; usize::try_from(MAX_SIZE).unwrap()];
+        assert_eq!(decompress(&file(&largest)).unwrap(), largest);
+        let too_large = vec![0; largest.len() + 1];
+        assert!(decompress(&file(&too_large)).is_err());
+    }
+
+    #[test]
+    fn damaged_certificate_is_an_error() {
+        assert!(decompress(&[1, 0, 0]).is_err());
+        assert!(decompress(&[1, 0, 0, 0, 0xFF, 0xFF]).is_err());
+        assert!(Certificate::parse(vec![0x30, 0x03, 1, 2, 3], None).is_err());
+    }
+
+    proptest! {
+        #[test]
+        fn never_panics(data in proptest::collection::vec(any::<u8>(), 0..600)) {
+            if let Ok(der) = decompress(&data) {
+                let _ = Certificate::parse(der, None);
+            }
+            let _ = Certificate::parse(data, None);
+        }
+    }
+}

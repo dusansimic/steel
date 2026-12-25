@@ -1,0 +1,21 @@
+[package]
+name = "steel-card"
+description = "Protocol of the Serbian eID card: data, certificates, PIN and signature."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2.workspace = true
+pcsc.workspace = true
+thiserror.workspace = true
+time.workspace = true
+x509-parser.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
